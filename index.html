@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Catur Master: Duel Otak</title>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="shortcut icon" href="assets/icon.png" type="image/x-icon" />
+  </head>
+  <body>
+    <div class="start-menu" id="start-menu">
+      <div class="start-menu-content">
+        <h1>CATUR <br />M <i class="fa-solid fa-chess-knight"></i>S T E R</h1>
+        <p>Uji strategimu di papan 64 kotak.</p>
+        <p class="color-indicator" id="color-indicator">
+          Anda bermain sebagai:
+          <span id="color-indicator-icon">♔</span>
+          <span id="color-indicator-text">Putih</span>
+        </p>
+        <div class="menu-separator"></div>
+        <div class="menu-buttons">
+          <button id="play-vs-player-btn">Pemain vs Pemain</button>
+          <button id="show-ai-levels-btn">Lawan AI (Bot)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="game-container hidden" id="game-container">
+      <div class="status-bar" id="status-bar"></div>
+      <div class="board-wrapper">
+        <div class="chess-board" id="chess-board"></div>
+        <div class="coordinates">
+          <div class="coord-files">
+            <span>A</span><span>B</span><span>C</span><span>D</span
+            ><span>E</span><span>F</span><span>G</span><span>H</span>
+          </div>
+          <div class="coord-ranks">
+            <span>8</span><span>7</span><span>6</span><span>5</span
+            ><span>4</span><span>3</span><span>2</span><span>1</span>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="swap-color-btn" title="Pilih Warna Awal">
+          <i class="fa-solid fa-repeat"></i>
+        </button>
+        <button id="undo-btn" title="Undo Langkah">
+          <i class="fa-solid fa-rotate-left"></i>
+        </button>
+        <button id="theme-btn" title="Ganti Tema">
+          <i class="fa-solid fa-palette"></i>
+        </button>
+        <div class="menu-container">
+          <button id="menu-toggle-btn" title="Menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div id="game-menu" class="hidden">
+            <button id="menu-home-btn">
+              <i class="fa-solid fa-house"></i> Menu Utama
+            </button>
+            <button id="menu-reset-btn">
+              <i class="fa-solid fa-arrow-rotate-right"></i> Mulai Ulang
+            </button>
+            <button id="menu-sound-btn">
+              <i class="fa-solid fa-volume-high"></i> Suara: Nyala
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="captured-pieces-container">
+        <div class="captured-list" id="white-captured"></div>
+        <div class="captured-list" id="black-captured"></div>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="level-selection-modal">
+      <div class="modal-content">
+        <h2>Pilih Tingkat Kesulitan</h2>
+        <div class="modal-buttons-vertical">
+          <button class="ai-level-btn" data-level="easy">Mudah</button>
+          <button class="ai-level-btn" data-level="medium">Sedang</button>
+          <button class="ai-level-btn" data-level="hard">Sulit (Lambat)</button>
+        </div>
+        <button class="close-modal-btn" data-modal-id="level-selection-modal">
+          Tutup
+        </button>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="check-modal">
+      <div class="check-popup">SKAK!</div>
+    </div>
+
+    <div class="modal-overlay hidden" id="game-over-modal">
+      <div class="modal-content">
+        <h2 id="game-over-title"></h2>
+        <p id="game-over-message"></p>
+        <div class="modal-buttons">
+          <button id="play-again-btn">Main Lagi</button>
+          <button id="main-menu-btn">Menu Utama</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="promotion-modal" id="promotion-modal">
+      <div class="promotion-choices"></div>
+    </div>
+
+    <script src="script.js"></script>
+    <footer class="copyright-footer">&copy;Copyright Riyan 2025</footer>
+  </body>
+</html>
