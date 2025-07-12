@@ -33,8 +33,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const mainMenuBtn = document.getElementById("main-menu-btn");
   const colorIndicatorIcon = document.getElementById("color-indicator-icon");
   const colorIndicatorText = document.getElementById("color-indicator-text");
+  const GAME_STATE_KEY = "chess_game_state";
 
   let isSoundOn = true;
+  let hasUserInteracted = false;
   let boardState = [],
     currentPlayer = "w",
     selectedSquare = null,
@@ -49,7 +51,7 @@ document.addEventListener("DOMContentLoaded", () => {
     lastMove = { from: null, to: null };
   let playerColor = "w";
   let aiMoveTimeout = null;
-  let aiMoveDelay = 1000; // Default 500ms, bisa disesuaikan
+  let aiMoveDelay = 2000; // Default 500ms, bisa disesuaikan
 
   const pieces = {
     wK: "♔",
@@ -83,14 +85,163 @@ document.addEventListener("DOMContentLoaded", () => {
     "assets/bg2.png",
     "assets/bg3.png",
     "assets/bg4.png",
+    "assets/bg5.png",
   ];
+  // Di bagian deklarasi variabel, tambahkan:
+  const shareBtn = document.getElementById("share-btn");
 
+  // Di bagian event listeners, tambahkan:
+  shareBtn.addEventListener("click", shareGameResult);
+
+  // Tambahkan fungsi baru untuk berbagi hasil permainan
+  async function shareGameResult() {
+    try {
+      // Sembunyikan modal sementara untuk mengambil screenshot
+      gameOverModal.classList.add("hidden");
+
+      // Tunggu sejenak agar modal benar-benar tersembunyi
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      // Ambil screenshot dari board-wrapper
+      const boardWrapper = document.querySelector(".board-wrapper");
+      const canvas = await html2canvas(boardWrapper, {
+        backgroundColor: null,
+        scale: 2, // Untuk kualitas yang lebih baik
+      });
+
+      // Tampilkan kembali modal
+      gameOverModal.classList.remove("hidden");
+
+      // Konversi canvas ke blob
+      canvas.toBlob(async (blob) => {
+        const file = new File([blob], "chess_result.png", {
+          type: "image/png",
+        });
+
+        // Cek apakah Web Share API didukung
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: "Hasil Permainan Catur",
+              text: `Saya baru saja ${gameOverTitle.textContent.toLowerCase()} dalam permainan catur!`,
+              files: [file],
+            });
+          } catch (err) {
+            console.log("Error sharing:", err);
+            fallbackShare(canvas);
+          }
+        } else {
+          fallbackShare(canvas);
+        }
+      }, "image/png");
+    } catch (error) {
+      console.error("Error generating screenshot:", error);
+      gameOverModal.classList.remove("hidden");
+      alert("Gagal membuat screenshot. Silakan coba lagi.");
+    }
+  }
+
+  function fallbackShare(canvas) {
+    // Fallback untuk browser yang tidak mendukung Web Share API
+    const dataUrl = canvas.toDataURL("image/png");
+    const link = document.createElement("a");
+    link.download = "chess_result.png";
+    link.href = dataUrl;
+
+    // Buat popup untuk opsi berbagi
+    const shareModal = document.createElement("div");
+    shareModal.className = "modal-overlay";
+    shareModal.innerHTML = `
+    <div class="modal-content">
+      <h2>Bagikan Hasil Permainan</h2>
+      <p>Simpan gambar atau bagikan melalui:</p>
+      <div class="share-options">
+        <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+          dataUrl
+        )}" target="_blank">
+          <i class="fab fa-facebook"></i> Facebook
+        </a>
+        <a href="https://twitter.com/intent/tweet?text=Saya baru saja ${encodeURIComponent(
+          gameOverTitle.textContent.toLowerCase()
+        )} dalam permainan catur!&url=${encodeURIComponent(
+      dataUrl
+    )}" target="_blank">
+          <i class="fab fa-twitter"></i> Twitter
+        </a>
+        <a href="#" id="download-image">
+          <i class="fas fa-download"></i> Simpan Gambar
+        </a>
+      </div>
+      <button class="close-share-modal">Tutup</button>
+    </div>
+  `;
+
+    document.body.appendChild(shareModal);
+
+    // Event listener untuk tombol download
+    shareModal
+      .querySelector("#download-image")
+      .addEventListener("click", (e) => {
+        e.preventDefault();
+        link.click();
+      });
+
+    // Event listener untuk tombol tutup
+    shareModal
+      .querySelector(".close-share-modal")
+      .addEventListener("click", () => {
+        document.body.removeChild(shareModal);
+      });
+  }
   // =======================================================
   //  2. DEKLARASI FUNGSI
   // =======================================================
+  // Fungsi untuk menyimpan state game
+  function saveGameState() {
+    const gameState = {
+      boardState,
+      currentPlayer,
+      moveHistory,
+      enPassantTarget,
+      castlingRights,
+      isGameOver,
+      gameMode,
+      aiDifficulty,
+      capturedPieces,
+      lastMove,
+      playerColor,
+    };
+    localStorage.setItem(GAME_STATE_KEY, JSON.stringify(gameState));
+  }
+  // Fungsi untuk memuat state game
+  function loadGameState() {
+    const savedState = localStorage.getItem(GAME_STATE_KEY);
+    if (savedState) {
+      const gameState = JSON.parse(savedState);
 
+      boardState = gameState.boardState;
+      currentPlayer = gameState.currentPlayer;
+      moveHistory = gameState.moveHistory;
+      enPassantTarget = gameState.enPassantTarget;
+      castlingRights = gameState.castlingRights;
+      isGameOver = gameState.isGameOver;
+      gameMode = gameState.gameMode;
+      aiDifficulty = gameState.aiDifficulty;
+      capturedPieces = gameState.capturedPieces;
+      lastMove = gameState.lastMove;
+      playerColor = gameState.playerColor;
+
+      return true;
+    }
+    return false;
+  }
+
+  // Fungsi untuk menghapus state game yang tersimpan
+  function clearSavedGame() {
+    localStorage.removeItem(GAME_STATE_KEY);
+  }
   const playSound = (sound) => {
-    if (!isSoundOn) return;
+    if (!isSoundOn || !hasUserInteracted) return;
     sound.currentTime = 0;
     sound.play().catch((e) => {});
   };
@@ -142,11 +293,61 @@ document.addEventListener("DOMContentLoaded", () => {
     gameOverModal.classList.add("hidden");
     levelSelectionModal.classList.add("hidden");
     startMenu.classList.remove("hidden");
-
-    // HAPUS BARIS INI: swapColorBtn.disabled = false;
-
     gameMenu.classList.add("hidden");
     updateColorIndicator();
+
+    // Hapus tombol lanjutkan yang mungkin sudah ada sebelumnya
+    const existingContinueBtn = document.getElementById("continue-game-btn");
+    if (existingContinueBtn) {
+      existingContinueBtn.remove();
+      const description = document.querySelector(".game-mode-description");
+      if (description) description.remove();
+    }
+
+    // Periksa apakah ada game yang tersimpan
+    const savedState = localStorage.getItem(GAME_STATE_KEY);
+    if (savedState) {
+      try {
+        const gameState = JSON.parse(savedState);
+
+        // Hanya tampilkan tombol lanjutkan jika mode permainan sama dengan yang tersimpan
+        const menuButtons = document.querySelector(".menu-buttons");
+        const continueButton = document.createElement("button");
+        continueButton.id = "continue-game-btn";
+        continueButton.innerHTML =
+          '<i class="fa-solid fa-play"></i> Lanjutkan Permainan';
+
+        // Tambahkan deskripsi mode permainan
+        const gameModeDescription = document.createElement("p");
+        gameModeDescription.className = "game-mode-description";
+        gameModeDescription.style.fontSize = "0.9rem";
+        gameModeDescription.style.marginTop = "0.5rem";
+        gameModeDescription.style.opacity = "0.7";
+
+        if (gameState.gameMode === "player") {
+          gameModeDescription.textContent = "Mode: Pemain vs Pemain";
+        } else {
+          gameModeDescription.textContent = `Mode: vs AI (${
+            gameState.aiDifficulty === "easy"
+              ? "Mudah"
+              : gameState.aiDifficulty === "medium"
+              ? "Sedang"
+              : "Sulit"
+          })`;
+        }
+
+        // Sisipkan sebelum tombol pertama
+        menuButtons.insertBefore(continueButton, menuButtons.firstChild);
+        menuButtons.insertBefore(gameModeDescription, menuButtons.firstChild);
+
+        continueButton.addEventListener("click", () => {
+          initGame(gameState.gameMode, false); // Muat game yang tersimpan
+        });
+      } catch (e) {
+        console.error("Error parsing saved game state:", e);
+        localStorage.removeItem(GAME_STATE_KEY);
+      }
+    }
   }
 
   function updateStatus(message) {
@@ -165,6 +366,9 @@ document.addEventListener("DOMContentLoaded", () => {
     gameOverTitle.textContent = title;
     gameOverMessage.textContent = message;
     gameOverModal.classList.remove("hidden");
+
+    // Hapus game state yang tersimpan saat game over
+    clearSavedGame();
   }
 
   function updateColorIndicator() {
@@ -580,16 +784,29 @@ document.addEventListener("DOMContentLoaded", () => {
         ? allMoves[Math.floor(Math.random() * allMoves.length)]
         : null;
     }
-    let bestScore = color === "w" ? -Infinity : Infinity;
-    let bestMoves = [];
+
     const allMoves = getAllLegalMoves(board, color);
     if (allMoves.length === 0) return null;
+
+    // Cek dulu apakah ada langkah skakmat
+    for (const move of allMoves) {
+      const tempBoard = simulateMove(board, move);
+      const opponentColor = color === "w" ? "b" : "w";
+      if (isCheckmate(opponentColor, tempBoard)) {
+        return move; // Langsung kembalikan langkah skakmat
+      }
+    }
+
+    let bestScore = color === "w" ? -Infinity : Infinity;
+    let bestMoves = [];
+
     for (const move of allMoves) {
       const tempBoard = simulateMove(board, move);
       let score;
       const depth = aiDifficulty === "hard" ? 3 : 2;
       const isMaximizing = color === "b";
       score = minimax(tempBoard, depth, isMaximizing, -Infinity, Infinity);
+
       if (color === "w") {
         if (score > bestScore) {
           bestScore = score;
@@ -606,6 +823,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
     }
+
     return bestMoves.length > 0
       ? bestMoves[Math.floor(Math.random() * bestMoves.length)]
       : null;
@@ -636,8 +854,18 @@ document.addEventListener("DOMContentLoaded", () => {
     row = parseInt(row);
     col = parseInt(col);
 
-    // Tidak perlu membalik koordinat karena papan sudah dibalik secara visual
     const piece = boardState[row][col];
+
+    // Jika game mode adalah AI dan piece milik AI (berdasarkan playerColor),
+    // hanya blokir jika sedang memilih bidak (bukan saat memindahkan)
+    if (
+      gameMode === "ai" &&
+      piece &&
+      piece[0] !== playerColor &&
+      !selectedSquare
+    ) {
+      return; // Keluar dari fungsi, tidak biarkan pemain memilih bidak AI
+    }
 
     if (selectedSquare) {
       const isLegalMove = legalMoves.some(
@@ -658,6 +886,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   function selectPiece(row, col, piece) {
+    // Tambahkan pengecekan tambahan untuk mode AI
+    if (gameMode === "ai" && piece[0] !== playerColor && !selectedSquare) {
+      return; // Jangan biarkan memilih bidak AI saat tidak ada bidak yang dipilih
+    }
+
     selectedSquare = { row, col };
     legalMoves = getLegalMovesForPiece(row, col, piece, boardState);
     highlightSquares();
@@ -673,36 +906,66 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
   function undoMove() {
-    if (isGameOver) return;
-    const isAITurn = gameMode === "ai" && currentPlayer !== playerColor;
-    if (isAITurn) return;
-    const stepsToUndo =
-      gameMode === "ai" && playerColor !== currentPlayer ? 2 : 1;
-    if (moveHistory.length >= stepsToUndo) {
-      let lastState;
-      for (let i = 0; i < stepsToUndo; i++) {
-        lastState = moveHistory.pop();
-      }
-      boardState = lastState.board;
-      currentPlayer = lastState.player;
-      castlingRights = lastState.castling;
-      enPassantTarget = lastState.enPassant;
-      capturedPieces = lastState.captured;
-      lastMove = lastState.lastMove;
-      isGameOver = false;
-      selectedSquare = null;
-      legalMoves = [];
-      removeHighlights();
-      renderBoard();
-      renderCapturedPieces();
-      updateStatus(
-        `Langkah dibatalkan. Giliran ${
-          currentPlayer === "w" ? "Putih" : "Hitam"
-        }.`
-      );
+    if (isGameOver || moveHistory.length <= 1) {
+      updateStatus("Tidak ada langkah untuk dibatalkan.");
+      return;
     }
-  }
 
+    // Hapus timeout AI yang mungkin masih aktif
+    if (aiMoveTimeout) {
+      clearTimeout(aiMoveTimeout);
+      aiMoveTimeout = null;
+    }
+
+    // Selalu kembali ke state dimana giliran pemain manusia
+    let stepsToUndo = 1;
+    if (gameMode === "ai") {
+      // Jika giliran AI sekarang, kita perlu undo 1 langkah (langkah AI)
+      // Jika giliran pemain sekarang, kita perlu undo 2 langkah (langkah pemain + AI)
+      stepsToUndo = currentPlayer !== playerColor ? 1 : 2;
+    }
+
+    // Pastikan kita tidak melebihi panjang history
+    const actualSteps = Math.min(stepsToUndo, moveHistory.length - 1);
+    if (actualSteps <= 0) {
+      updateStatus("Tidak ada langkah untuk dibatalkan.");
+      return;
+    }
+
+    let lastState;
+    for (let i = 0; i < actualSteps; i++) {
+      lastState = moveHistory.pop();
+    }
+
+    // Kembalikan ke state sebelumnya
+    boardState = lastState.board;
+    currentPlayer = lastState.player;
+    castlingRights = lastState.castling;
+    enPassantTarget = lastState.enPassant;
+    capturedPieces = lastState.captured;
+    lastMove = lastState.lastMove;
+
+    isGameOver = false;
+    selectedSquare = null;
+    legalMoves = [];
+
+    removeHighlights();
+    renderBoard();
+    renderCapturedPieces();
+
+    // Dalam mode AI, pastikan currentPlayer adalah playerColor setelah undo
+    if (gameMode === "ai") {
+      currentPlayer = playerColor;
+    }
+
+    updateStatus(
+      `Langkah dibatalkan. Giliran ${
+        currentPlayer === "w" ? "Putih" : "Hitam"
+      }.`
+    );
+
+    // Tidak perlu memanggil makeAIMove() di sini karena giliran harus kembali ke pemain
+  }
   function finalizeMove() {
     currentPlayer = currentPlayer === "w" ? "b" : "w";
     selectedSquare = null;
@@ -710,10 +973,11 @@ document.addEventListener("DOMContentLoaded", () => {
     removeHighlights();
     renderBoard();
     renderCapturedPieces();
+    saveGameState();
+
     const opponentColor = currentPlayer;
     if (isCheckmate(opponentColor, boardState)) {
       isGameOver = true;
-      swapColorBtn.disabled = true;
       const winnerIsPlayer = gameMode === "ai" && opponentColor !== playerColor;
       if (winnerIsPlayer) {
         showGameOverPopup("Selamat!", "Anda memenangkan permainan.");
@@ -725,7 +989,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     } else if (isStalemate(opponentColor, boardState)) {
       isGameOver = true;
-      swapColorBtn.disabled = true;
       showGameOverPopup(
         "Hasil Seri!",
         "Permainan berakhir dengan stalemate (Pat)."
@@ -740,15 +1003,44 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const aiColor = playerColor === "w" ? "b" : "w";
     if (!isGameOver && gameMode === "ai" && currentPlayer === aiColor) {
-      aiMoveTimeout = setTimeout(makeAIMove, 500);
+      // Nonaktifkan interaksi papan saat giliran AI
+      boardElement.style.pointerEvents = "none";
+      aiMoveTimeout = setTimeout(() => {
+        makeAIMove();
+        // Aktifkan kembali interaksi papan setelah AI selesai bergerak
+        boardElement.style.pointerEvents = "auto";
+      }, 500);
     }
   }
-  function initGame(mode) {
+  function initGame(mode, isNewGame = true) {
     if (aiMoveTimeout) {
       clearTimeout(aiMoveTimeout);
       aiMoveTimeout = null;
     }
+    boardElement.style.pointerEvents = "auto";
+    // Jika bukan game baru, coba muat dari penyimpanan
+    if (!isNewGame && loadGameState()) {
+      gameMode = mode;
+      renderBoard();
+      renderCapturedPieces();
+      startMenu.classList.add("hidden");
+      gameContainer.classList.remove("hidden");
+      levelSelectionModal.classList.add("hidden");
+      gameOverModal.classList.add("hidden");
 
+      if (isSoundOn) {
+        backsound.currentTime = 0;
+        backsound.play().catch((e) => {});
+      }
+
+      updateStatus(`${currentPlayer === "w" ? "Putih" : "Hitam"} Jalan`);
+      if (gameMode === "ai" && currentPlayer !== playerColor) {
+        aiMoveTimeout = setTimeout(makeAIMove, 1000);
+      }
+      return;
+    }
+
+    // Jika game baru atau tidak ada yang tersimpan
     gameMode = mode;
     boardState = [
       ["bR", "bN", "bB", "bQ", "bK", "bB", "bN", "bR"],
@@ -760,13 +1052,9 @@ document.addEventListener("DOMContentLoaded", () => {
       ["wP", "wP", "wP", "wP", "wP", "wP", "wP", "wP"],
       ["wR", "wN", "wB", "wQ", "wK", "wB", "wN", "wR"],
     ];
-
-    // Selalu mulai dengan Putih terlebih dahulu
     currentPlayer = "w";
-
-    // Jika mode AI dan pemain memilih Hitam, AI akan jalan pertama
     if (gameMode === "ai" && playerColor === "b") {
-      currentPlayer = "w"; // AI jalan pertama sebagai Putih
+      currentPlayer = "w";
     }
 
     isGameOver = false;
@@ -778,6 +1066,9 @@ document.addEventListener("DOMContentLoaded", () => {
     castlingRights = { w: { k: true, q: true }, b: { k: true, q: true } };
     capturedPieces = { w: [], b: [] };
 
+    // Simpan state awal ke history
+    saveState();
+    swapColorBtn.disabled = false;
     renderBoard();
     renderCapturedPieces();
     startMenu.classList.add("hidden");
@@ -785,11 +1076,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
     levelSelectionModal.classList.add("hidden");
     gameOverModal.classList.add("hidden");
-    if (gameMode === "ai" && currentPlayer !== playerColor) {
-      aiMoveTimeout = setTimeout(makeAIMove, 1000);
+
+    // Putar backsound jika suara aktif
+    if (isSoundOn) {
+      backsound.currentTime = 0;
+      backsound.play().catch((e) => {});
     }
 
     updateStatus(`${currentPlayer === "w" ? "Putih" : "Hitam"} Jalan`);
+    if (gameMode === "ai" && currentPlayer !== playerColor) {
+      aiMoveTimeout = setTimeout(makeAIMove, 1000);
+    }
   }
   function movePiece(from, to) {
     saveState();
@@ -835,6 +1132,20 @@ document.addEventListener("DOMContentLoaded", () => {
   //  3. PENDAFTARAN EVENT LISTENERS
   // =======================================================
 
+  document.addEventListener(
+    "click",
+    () => {
+      if (!hasUserInteracted) {
+        hasUserInteracted = true;
+        // Coba putar backsound jika diperlukan
+        if (isSoundOn && !gameContainer.classList.contains("hidden")) {
+          backsound.currentTime = 0;
+          backsound.play().catch((e) => {});
+        }
+      }
+    },
+    { once: true }
+  );
   playVsPlayerBtn.addEventListener("click", () => initGame("player"));
   showAiLevelsBtn.addEventListener("click", () =>
     levelSelectionModal.classList.remove("hidden")
@@ -856,27 +1167,47 @@ document.addEventListener("DOMContentLoaded", () => {
   aiLevelButtons.forEach((button) => {
     button.addEventListener("click", (e) => {
       aiDifficulty = e.target.dataset.level;
-      // Sesuaikan delay berdasarkan level kesulitan
       switch (aiDifficulty) {
         case "easy":
-          aiMoveDelay = 1000; // 1 detik untuk level mudah
+          aiMoveDelay = 2000;
           break;
         case "medium":
-          aiMoveDelay = 1000; // 0.5 detik untuk level sedang
+          aiMoveDelay = 2000;
           break;
         case "hard":
-          aiMoveDelay = 1000; // 0.3 detik untuk level sulit
+          aiMoveDelay = 2000;
           break;
         default:
-          aiMoveDelay = 1000;
+          aiMoveDelay = 2000;
       }
       levelSelectionModal.classList.add("hidden");
+
+      // Putar backsound jika suara aktif
+      if (isSoundOn) {
+        backsound.currentTime = 0;
+        backsound.play().catch((e) => {});
+      }
+
       initGame("ai");
     });
   });
+  playAgainBtn.addEventListener("click", () => {
+    clearSavedGame(); // Hapus game yang tersimpan
+    initGame(gameMode, true); // Mulai game baru
+  });
+  mainMenuBtn.addEventListener("click", () => {
+    // Hapus timeout AI jika ada
+    if (aiMoveTimeout) {
+      clearTimeout(aiMoveTimeout);
+      aiMoveTimeout = null;
+    }
 
-  playAgainBtn.addEventListener("click", () => initGame(gameMode));
-  mainMenuBtn.addEventListener("click", showStartMenu);
+    // Hapus game state yang tersimpan
+    clearSavedGame();
+
+    // Tampilkan menu awal
+    showStartMenu();
+  });
 
   undoBtn.addEventListener("click", undoMove);
   themeBtn.addEventListener("click", toggleTheme);
@@ -889,7 +1220,8 @@ document.addEventListener("DOMContentLoaded", () => {
   menuHomeBtn.addEventListener("click", showStartMenu);
 
   menuResetBtn.addEventListener("click", () => {
-    initGame(gameMode);
+    clearSavedGame(); // Hapus game yang tersimpan
+    initGame(gameMode, true); // Mulai game baru
     gameMenu.classList.add("hidden");
   });
 

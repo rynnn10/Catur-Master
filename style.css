@@ -565,3 +565,105 @@ body {
   opacity: 0.7;
   z-index: 1000;
 }
+
+/* Tambahkan di bagian modal styles */
+/* Tambahkan ini di bagian modal styles */
+#game-over-modal .modal-content {
+  background-color: var(--board-bg);
+  opacity: 0.95;
+}
+
+.modal-overlay {
+  background-color: rgba(0, 0, 0, 0.7) !important;
+}
+body.dark-theme #game-over-modal .modal-content {
+  background-color: rgba(35, 39, 42, 0.9); /* Untuk dark theme */
+}
+
+/* Tambahkan animasi fade in yang lebih halus */
+#game-over-modal.modal-overlay {
+  transition: opacity 0.5s ease;
+  background-color: rgba(0, 0, 0, 0.5); /* Lebih transparan */
+}
+
+.game-mode-description {
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+  opacity: 0.7;
+  text-align: center;
+  width: 100%;
+}
+
+#share-btn {
+  background-color: #4caf50;
+}
+#share-btn:hover {
+  background-color: #45a049;
+}
+
+.share-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  margin: 1.5rem 0;
+}
+
+.share-options a {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.8rem;
+  background-color: var(--button-bg);
+  color: white;
+  border-radius: 8px;
+  text-decoration: none;
+  transition: background-color 0.2s;
+}
+
+.share-options a:hover {
+  background-color: var(--button-hover-bg);
+}
+
+.share-options a i {
+  font-size: 1.2rem;
+}
+
+.close-share-modal {
+  background: transparent;
+  border: none;
+  color: var(--text-color);
+  margin-top: 1rem;
+  font-weight: 600;
+  opacity: 0.6;
+  text-decoration: underline;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+}
+
+.close-share-modal:hover {
+  opacity: 1;
+}
+
+@media (max-width: 600px) {
+  .modal-buttons {
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .modal-buttons button {
+    width: 100%;
+    padding: 0.8rem;
+  }
+
+  #game-over-modal .modal-content {
+    padding: 1.5rem;
+  }
+
+  #game-over-title {
+    font-size: 1.5rem;
+  }
+
+  #game-over-message {
+    font-size: 1rem;
+  }
+}
