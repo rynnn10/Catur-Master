@@ -22,9 +22,9 @@ $utf8 = New-Object Text.UTF8Encoding $false
 
 function Assert-Ok($Langkah) { if ($LASTEXITCODE -ne 0) { throw "$Langkah gagal" } }
 
-$hp = $null
+$hp = @() # semua HP yang tercolok USB; emulator tidak dihitung
 if (-not $TanpaUnggah -and -not $KeRilis -and (Get-Command adb -ErrorAction SilentlyContinue)) {
-    $hp = adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Select-Object -First 1
+    $hp = @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -notlike "emulator-*" })
 }
 if (-not $TanpaUnggah -and -not $hp) {
     gh auth status *> $null
@@ -60,9 +60,11 @@ try {
 
     if ($TanpaUnggah) { Write-Host "APK siap: $apk (belum diunggah)"; return }
     if ($hp) {
-        adb -s $hp install -r $apk
-        Assert-Ok "pasang lewat USB"
-        Write-Host "Terpasang di HP $hp lewat USB (versi $versi). Tidak diunggah." -ForegroundColor Green
+        foreach ($serial in $hp) {
+            adb -s $serial install -r $apk
+            Assert-Ok "pasang lewat USB ke $serial"
+        }
+        Write-Host "Terpasang lewat USB di $($hp -join ', ') (versi $versi). Tidak diunggah." -ForegroundColor Green
         return
     }
     gh release create "v$versi" $apk --repo $repo --title "Catur Master $versi" --notes $Catatan

@@ -37,7 +37,10 @@ fi
 java -jar "$BT/lib/apksigner.jar" sign --ks "$KEY" --ks-pass pass:android --out CaturMaster.apk "$OUT/aligned.apk"
 echo "APK jadi: CaturMaster.apk"
 
-if [ -z "$NO_INSTALL" ] && adb get-state >/dev/null 2>&1; then
-  adb install -r CaturMaster.apk
-  adb shell am start -n com.riyan.caturmaster/.MainActivity
+# pasang ke semua HP yang tercolok USB (emulator tidak dihitung)
+if [ -z "$NO_INSTALL" ]; then
+  for serial in $(adb devices | tr -d '\r' | awk '$2 == "device" && $1 !~ /^emulator-/ {print $1}'); do
+    adb -s "$serial" install -r CaturMaster.apk
+    adb -s "$serial" shell am start -n com.riyan.caturmaster/.MainActivity
+  done
 fi

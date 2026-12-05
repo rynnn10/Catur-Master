@@ -16,14 +16,13 @@ final class Sound {
   private final Map<String, AudioTrack> effects = new HashMap<>();
   private final Map<Integer, MediaPlayer> clips = new HashMap<>();
   private final MediaPlayer music;
-  boolean on = true;
+  private float musicLevel, effectLevel; // 0..1
 
   Sound(Context context) {
     this.context = context;
     music = MediaPlayer.create(context, R.raw.backsound);
     if (music != null) {
       music.setLooping(true);
-      music.setVolume(0.3f, 0.3f);
     }
     float[] b = new float[RATE * 3 / 2];
     tone(b, 660, 0, .06f, 2, .15f, 990);
@@ -104,8 +103,9 @@ final class Sound {
 
   void fx(String name) {
     AudioTrack track = effects.get(name);
-    if (!on || track == null) return;
+    if (effectLevel <= 0 || track == null) return;
     try {
+      track.setVolume(effectLevel * effectLevel); // kuadrat: terasa rata di telinga
       track.stop();
       track.reloadStaticData();
       track.play();
@@ -115,18 +115,27 @@ final class Sound {
   }
 
   void clip(int id) {
-    if (!on) return;
+    if (effectLevel <= 0) return;
     MediaPlayer p = clips.get(id);
     if (p == null) clips.put(id, p = MediaPlayer.create(context, id));
     if (p == null) return;
+    p.setVolume(effectLevel * effectLevel, effectLevel * effectLevel);
     p.seekTo(0);
     p.start();
   }
 
   void music(boolean play) {
     if (music == null) return;
-    if (play && on) music.start();
+    if (play && musicLevel > 0) music.start();
     else if (music.isPlaying()) music.pause();
+  }
+
+  /** Persen 0..100. */
+  void levels(int musicPercent, int effectPercent) {
+    musicLevel = musicPercent / 100f;
+    effectLevel = effectPercent / 100f;
+    if (music != null) music.setVolume(musicLevel * musicLevel, musicLevel * musicLevel);
+    if (effectLevel <= 0) silenceClips();
   }
 
   void silenceClips() {

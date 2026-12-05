@@ -1,16 +1,14 @@
 package com.riyan.caturmaster;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import android.widget.LinearLayout;
+import android.widget.Button;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
@@ -33,7 +31,7 @@ final class Updater {
   static final String PAGE = "https://github.com/" + REPO + "/releases/latest";
 
   private final Activity activity;
-  private AlertDialog dialog;
+  private Dialog dialog;
   private long lastCheck;
   private boolean busy;
 
@@ -67,12 +65,13 @@ final class Updater {
 
   // ---------- bagikan ----------
   void share() {
-    new AlertDialog.Builder(activity).setTitle("Bagikan aplikasi")
-        .setItems(new String[] {"Kirim file APK", "Bagikan tautan unduhan"}, (d, which) -> {
-          if (which == 0) shareApk();
-          else send(new Intent(Intent.ACTION_SEND).setType("text/plain")
-              .putExtra(Intent.EXTRA_TEXT, "Main Catur Master 3D! Unduh di sini: " + PAGE));
-        }).show();
+    new Popup(activity, "Ajak Temanmu!", R.drawable.ic_share, Popup.GREEN)
+        .message("Sebarkan Catur Master dan cari lawan tangguh.")
+        .button("Kirim file APK", R.drawable.ic_update, Popup.GREEN, this::shareApk)
+        .button("Bagikan tautan unduhan", R.drawable.ic_share, Popup.SKY, () -> send(new Intent(Intent.ACTION_SEND)
+            .setType("text/plain").putExtra(Intent.EXTRA_TEXT, "♟ Main Catur Master 3D! Unduh di sini: " + PAGE)))
+        .button("Batal", 0, Popup.GREY, () -> {})
+        .show();
   }
 
   /** APK terpasang bernama base.apk, jadi disalin dulu dengan nama yang jelas. */
@@ -101,23 +100,24 @@ final class Updater {
 
   // ---------- riwayat versi ----------
   void history() {
-    String text;
+    Popup popup = new Popup(activity, "Jejak Pembaruan", R.drawable.ic_update, Popup.SKY)
+        .message("Versi terpasang: v" + version());
     try (InputStream in = activity.getResources().openRawResource(R.raw.riwayat);
          Scanner s = new Scanner(in, "UTF-8")) {
-      text = s.useDelimiter("\\A").next().replaceAll("(?m)^## (.*)$", "━━  Versi $1  ━━");
+      int[] colors = {Popup.ORANGE, Popup.SKY, Popup.PURPLE, Popup.GREEN, Popup.PINK};
+      int i = 0;
+      for (String block : s.useDelimiter("\\A").next().replace("\r", "").split("(?m)^## ")) {
+        if (block.trim().isEmpty()) continue;
+        String[] lines = block.split("\n", 2);
+        boolean installed = lines[0].startsWith(version() + " ");
+        popup.add(Popup.section(activity, (i == 0 ? "🚀 " : "📦 ") + "Versi " + lines[0] + (installed ? "  ✅" : ""),
+            colors[i % colors.length], lines.length > 1 ? lines[1].trim() : ""), 10);
+        i++;
+      }
     } catch (Exception e) {
-      text = "Riwayat tidak tersedia.";
+      popup.message("Riwayat tidak tersedia.");
     }
-    TextView view = new TextView(activity);
-    view.setText(text);
-    view.setTextSize(15);
-    int pad = Math.round(22 * activity.getResources().getDisplayMetrics().density);
-    view.setPadding(pad, pad / 2, pad, pad / 2);
-    ScrollView scroll = new ScrollView(activity);
-    scroll.addView(view);
-    new AlertDialog.Builder(activity).setTitle("Riwayat pembaruan (terpasang v" + version() + ")").setView(scroll)
-        .setPositiveButton("Cek pembaruan", (d, w) -> check(true))
-        .setNegativeButton("Tutup", null).show();
+    popup.button("Tutup", 0, Popup.GREY, () -> {}).show();
   }
 
   // ---------- update ----------
@@ -129,15 +129,15 @@ final class Updater {
     return c;
   }
 
-  /** manual = diminta pengguna, jadi hasil "tidak ada" dan galat ikut ditampilkan. */
-  void check(boolean manual) {
+  /** Dipanggil tiap aplikasi dibuka; popup hanya muncul bila ada versi baru. Gagal atau offline: diam. */
+  void check() {
     long now = System.currentTimeMillis();
-    if (busy || (dialog != null && dialog.isShowing()) || (!manual && now - lastCheck < 3600_000)) return;
+    if (busy || (dialog != null && dialog.isShowing()) || now - lastCheck < 60_000) return; // GitHub membatasi 60 permintaan per jam
     lastCheck = now;
     busy = true;
-    if (manual) toast("Memeriksa pembaruan…");
     new Thread(() -> {
-      String error = null, tag = null, notes = "", url = null;
+      String tag = null, notes = "", url = null;
+      boolean failed = false;
       try {
         HttpURLConnection c = open(LATEST);
         int code = c.getResponseCode();
@@ -153,63 +153,60 @@ final class Updater {
           }
           tag = release.getString("tag_name").replaceFirst("^v", "");
           notes = release.optString("body", "").trim();
-        } else if (code != 404) error = "server menjawab " + code; // 404: belum ada rilis
+        } else failed = code != 404; // 404: belum ada rilis
       } catch (Exception e) {
-        error = "periksa koneksi internet";
+        failed = true;
       }
-      String failure = error, found = tag, body = notes, link = url;
+      String found = tag, body = notes, link = url;
+      boolean retry = failed;
       activity.runOnUiThread(() -> {
         busy = false;
+        if (retry) lastCheck = 0; // coba lagi saat aplikasi dibuka berikutnya
         if (activity.isFinishing()) return;
         if (found != null && link != null && Version.newer(found, version())) offer(found, body, link);
-        else if (manual) toast(failure != null ? "Gagal memeriksa: " + failure : "Sudah versi terbaru (v" + version() + ").");
       });
     }).start();
   }
 
   private void offer(String tag, String notes, String url) {
-    LinearLayout box = new LinearLayout(activity);
-    box.setOrientation(LinearLayout.VERTICAL);
-    int pad = Math.round(22 * activity.getResources().getDisplayMetrics().density);
-    box.setPadding(pad, pad / 2, pad, 0);
-    TextView info = new TextView(activity);
-    info.setText("v" + version() + "  ke  v" + tag + "\n\n" + notes + "\n\nData tetap ada. Jangan uninstall.");
-    info.setTextSize(15);
-    ScrollView scroll = new ScrollView(activity);
-    scroll.addView(info);
-    box.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+    bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Popup.GOLD));
     bar.setVisibility(ProgressBar.GONE);
-    box.addView(bar);
-    dialog = new AlertDialog.Builder(activity).setTitle("Versi baru tersedia").setView(box)
-        .setPositiveButton("Update sekarang", null).setNegativeButton("Nanti", null).create();
-    dialog.show();
-    AlertDialog current = dialog;
+    Popup popup = new Popup(activity, "Versi Baru!", R.drawable.ic_update, Popup.GREEN)
+        .message("v" + version() + "  ➜  v" + tag)
+        .add(Popup.section(activity, "🎁 Yang baru", Popup.GREEN, notes), 10)
+        .add(bar, 10)
+        .message("Data tetap ada. Jangan uninstall.");
     File[] ready = {null};
-    // listener dipasang setelah show() supaya dialog tidak tertutup saat ditekan
-    current.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+    Button[] later = {null}, go = {null};
+    go[0] = popup.addButton("Update sekarang", R.drawable.ic_update, Popup.GREEN, () -> {
       if (ready[0] != null) {
         install(ready[0]);
         return;
       }
-      button.setEnabled(false);
-      current.setCancelable(false);
-      current.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+      go[0].setEnabled(false);
+      later[0].setEnabled(false);
+      popup.setCancelable(false);
+      go[0].setText("Mengunduh…");
       bar.setVisibility(ProgressBar.VISIBLE);
       download(tag, url, bar, (file, error) -> {
-        current.setCancelable(true);
-        current.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
-        button.setEnabled(true);
+        popup.setCancelable(true);
+        go[0].setEnabled(true);
+        later[0].setEnabled(true);
         if (error != null) {
-          current.getButton(AlertDialog.BUTTON_POSITIVE).setText("Coba lagi");
+          go[0].setText("Coba lagi");
           toast("Unduhan gagal: " + error);
         } else {
           ready[0] = file;
-          current.getButton(AlertDialog.BUTTON_POSITIVE).setText("Pasang");
+          go[0].setText("Pasang");
           install(file);
         }
       });
     });
+    later[0] = popup.addButton("Nanti saja", 0, Popup.GREY, popup::dismiss);
+    popup.setCanceledOnTouchOutside(false);
+    dialog = popup;
+    popup.show();
   }
 
   private interface Done {
