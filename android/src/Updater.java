@@ -106,8 +106,12 @@ final class Updater {
         if (block.trim().isEmpty()) continue;
         String[] lines = block.split("\n", 2);
         boolean installed = lines[0].startsWith(version() + " ");
+        String[] head = lines[0].trim().split(" \\(");
+        String when = head.length > 1 ? "\n" + Art.date(head[1].replace(")", "")) : "";
+        android.text.SpannableString title = new android.text.SpannableString(T.s("Versi ", "Version ") + head[0] + when);
+        title.setSpan(new android.text.style.RelativeSizeSpan(0.7f), title.length() - when.length(), title.length(), 0);
         popup.add(Popup.section(activity, installed ? R.drawable.ic_check : i == 0 ? R.drawable.ic_rocket : R.drawable.ic_box,
-            T.s("Versi ", "Version ") + lines[0],
+            title,
             colors[i % colors.length], lines.length > 1 ? lines[1].trim() : ""), 10);
         i++;
       }
@@ -179,7 +183,7 @@ final class Updater {
     bar.setVisibility(ProgressBar.GONE);
     Popup popup = new Popup(activity, T.s("Versi Baru!", "New Version!"), R.drawable.ic_update, Popup.GREEN)
         .message("v" + version() + "  ➜  v" + tag)
-        .add(Popup.section(activity, R.drawable.ic_gift, T.s("Yang baru", "What is new"), Popup.GREEN, notes), 10)
+        .add(Popup.section(activity, R.drawable.ic_gift, T.s("Yang baru", "What is new"), Popup.GREEN, "• " + notes), 10)
         .add(bar, 10)
         .message(T.s("Data tetap ada. Jangan uninstall.", "Your data is kept. Do not uninstall."));
     File[] ready = {null};

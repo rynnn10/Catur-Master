@@ -328,7 +328,7 @@ final class Board3D extends GLSurfaceView implements GLSurfaceView.Renderer {
     // kamera: jarak disesuaikan agar seluruh papan muat di layar potret
     double fov = 36, tan = Math.tan(Math.toRadians(fov / 2));
     float distance = (float) Math.max(5.1 / (tan * aspect), 5.6 / tan) * (menu ? 1.5f : zoom);
-    float lookY = menu ? -2.4f : 0; // di menu papan digeser naik, menjauhi tombol
+    float lookY = menu ? -4.4f : 0; // di menu papan digeser naik, menjauhi tombol
     float spin = Math.min(1, (now - spinStart) / 900f);
     double a = Math.toRadians((menu ? seconds * 9 : yaw) + 360 * spin * spin * (3 - 2 * spin)), b = Math.toRadians(menu ? 34 : pitch);
     eye[0] = (float) (distance * Math.cos(b) * Math.sin(a));

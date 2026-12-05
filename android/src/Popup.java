@@ -124,7 +124,8 @@ final class Popup extends Dialog {
       Drawable d = c.getDrawable(icon);
       d.setBounds(0, 0, dp(c, 24), dp(c, 24));
       b.setCompoundDrawables(d, null, null, null);
-      b.setCompoundDrawablePadding(dp(c, 12));
+      b.setCompoundDrawablePadding(dp(c, 14));
+      b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START); // semua tulisan sejajar di samping ikon
     }
     b.setOnClickListener(v -> {
       clickSound.run();
@@ -158,7 +159,7 @@ final class Popup extends Dialog {
   }
 
   /** Kartu isi: lencana ikon, judul berwarna, lalu teks. */
-  static LinearLayout section(Context c, int icon, String heading, int color, CharSequence content) {
+  static LinearLayout section(Context c, int icon, CharSequence heading, int color, CharSequence content) {
     LinearLayout box = column(c);
     GradientDrawable bg = round(c, 0x22FFFFFF, 16);
     bg.setStroke(dp(c, 1), color & 0x88FFFFFF);
@@ -175,7 +176,8 @@ final class Popup extends Dialog {
     }
     box.addView(h);
     if (content != null) {
-      TextView t = text(c, content, 14, 0xFFE8E4F8);
+      boolean list = content.toString().startsWith("•");
+      TextView t = text(c, list ? Art.bullets(content.toString(), dp(c, 9), GOLD) : content, 14, 0xFFE8E4F8);
       t.setGravity(Gravity.START);
       t.setLineSpacing(dp(c, 3), 1);
       addRow(box, t, 6);

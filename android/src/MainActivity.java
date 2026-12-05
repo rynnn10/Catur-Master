@@ -141,15 +141,22 @@ public class MainActivity extends Activity {
 
   private void addRow(LinearLayout parent, View child, int top) { Popup.addRow(parent, child, top); }
 
-  private View tile(int icon, String title, String subtitle, int color, Runnable action) {
-    View t = Widgets.tile(this, icon, title, subtitle, color, tiles.size(), action);
-    tiles.add(t);
-    return t;
+  private <V extends View> V track(V view) {
+    tiles.add(view);
+    return view;
+  }
+
+  private View nav(int icon, String name, int color, Runnable action) {
+    return track(Widgets.nav(this, icon, name, color, tiles.size(), action));
+  }
+
+  private View card(int icon, String title, String subtitle, int color, Runnable action) {
+    return track(Widgets.card(this, icon, title, subtitle, color, tiles.size(), action));
   }
 
   private LinearLayout buildMenu() {
     LinearLayout l = Popup.column(this);
-    l.setPadding(dp(14), dp(18), dp(14), dp(12));
+    l.setPadding(dp(14), dp(18), dp(14), dp(10));
     l.setClipChildren(false);
     TextView title = Popup.shiny(this, "CATUR\nMASTER", 42);
     title.setLetterSpacing(0.08f);
@@ -159,19 +166,28 @@ public class MainActivity extends Activity {
     tagline.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
     addRow(l, tagline, 4);
     l.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-    addRow(l, continueTile = tile(R.drawable.ic_play, T.s("Lanjutkan", "Continue"), T.s("Teruskan duel terakhir", "Resume your last duel"), 0xFFEA580C, this::resumeGame), 8);
-    addRow(l, rowOf(4,
-        tile(R.drawable.ic_online, T.s("Mabar", "Online"), T.s("Lawan teman", "Play a friend"), Popup.SKY, () -> online.lobby()),
-        tile(R.drawable.ic_robot, T.s("Komputer", "Computer"), T.s("6 tingkat", "6 levels"), Popup.PINK, this::chooseLevel)), 9);
-    addRow(l, rowOf(4,
-        tile(R.drawable.ic_users, T.s("2 Pemain", "2 Players"), T.s("Satu HP", "Same phone"), Popup.BLUE, () -> newGame(PVP)),
-        tile(R.drawable.ic_trophy, T.s("Skor", "Scores"), T.s("Para juara", "Champions"), 0xFFD97706, () -> online.leaderboard())), 9);
-    addRow(l, rowOf(3,
-        small(T.s("Panduan", "Guide"), R.drawable.ic_book, 0xFF0D9488, this::showGuide),
-        small(T.s("Tema", "Themes"), R.drawable.ic_palette, Popup.GREEN, this::showThemes),
-        small(T.s("Setelan", "Settings"), R.drawable.ic_gear, Popup.PURPLE, this::showSettings),
-        small(T.s("Bagikan", "Share"), R.drawable.ic_share, 0xFFC2410C, () -> updater.share()),
-        small(T.s("Riwayat", "History"), R.drawable.ic_update, Popup.GREY, () -> updater.history())), 12);
+
+    addRow(l, continueTile = track(Widgets.tile(this, R.drawable.ic_restart, T.s("Lanjutkan", "Continue"),
+        T.s("Teruskan duel terakhir", "Resume your last duel"), 0xFFEA580C, tiles.size(), this::resumeGame)), 8);
+    addRow(l, track(Widgets.hero(this, R.drawable.ic_online, T.s("Mabar Online", "Play Online"),
+        T.s("Tantang temanmu, rebut puncak skor", "Challenge friends, top the scores"), Popup.SKY, tiles.size(), () -> online.lobby())), 10);
+    LinearLayout cards = rowOf(4,
+        card(R.drawable.ic_robot, T.s("Komputer", "Computer"), T.s("6 tingkat", "6 levels"), Popup.PINK, this::chooseLevel),
+        card(R.drawable.ic_users, T.s("2 Pemain", "2 Players"), T.s("Satu HP", "Same phone"), Popup.BLUE, () -> newGame(PVP)),
+        card(R.drawable.ic_trophy, T.s("Skor", "Scores"), T.s("Para juara", "Champions"), 0xFFD97706, () -> online.leaderboard()));
+    addRow(l, cards, 10);
+
+    LinearLayout dock = rowOf(0,
+        nav(R.drawable.ic_book, T.s("Panduan", "Guide"), 0xFF0D9488, this::showGuide),
+        nav(R.drawable.ic_palette, T.s("Tema", "Themes"), Popup.GREEN, this::showThemes),
+        nav(R.drawable.ic_gear, T.s("Setelan", "Settings"), Popup.PURPLE, this::showSettings),
+        nav(R.drawable.ic_share, T.s("Bagikan", "Share"), 0xFFC2410C, () -> updater.share()),
+        nav(R.drawable.ic_update, T.s("Riwayat", "History"), Popup.SKY, () -> updater.history()));
+    GradientDrawable glass = round(0xB3140C2E, 28);
+    glass.setStroke(dp(1), 0x66FFD67A);
+    dock.setBackground(glass);
+    dock.setPadding(dp(4), dp(10), dp(4), dp(8));
+    addRow(l, dock, 12);
     addRow(l, text("© Riyan 2025  •  v" + updater.version(), 11, 0x99FFFFFF), 6);
     return l;
   }
@@ -182,7 +198,8 @@ public class MainActivity extends Activity {
     status = text("", 18, Color.WHITE);
     status.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
     status.setShadowLayer(4, 0, 2, 0xAA000000);
-    status.setCompoundDrawablePadding(dp(10));
+    status.setCompoundDrawablePadding(dp(12));
+    status.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
     addRow(l, status, 0);
     addRow(l, captured = new Widgets.Captured(this), 8);
     l.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
@@ -245,11 +262,11 @@ public class MainActivity extends Activity {
   }
 
   private void chooseLevel() {
-    String[] note = {T.s("jalan sesukanya", "plays at random"), T.s("masih sering lengah", "often careless"),
-        T.s("mulai berpikir", "starts thinking"), T.s("jeli melihat peluang", "spots chances"),
-        T.s("tangguh, berpikir lama", "tough, thinks longer"), T.s("tidak mudah dijebak", "hard to trap")};
+    String[] note = {T.s("Jalan sesukanya", "Plays at random"), T.s("Masih sering lengah", "Often careless"),
+        T.s("Mulai berpikir", "Starts thinking"), T.s("Jeli melihat peluang", "Spots chances"),
+        T.s("Tangguh, berpikir lebih lama", "Tough, thinks longer"), T.s("Tidak mudah dijebak", "Hard to trap")};
     int[] colors = {0xFF0D9488, Popup.GREEN, Popup.SKY, Popup.ORANGE, Popup.RED, Popup.PURPLE};
-    int[] icons = {R.drawable.ic_star, R.drawable.ic_star, R.drawable.ic_flag, R.drawable.ic_swords, R.drawable.ic_trophy, R.drawable.ic_crown};
+    int[] icons = {R.drawable.ic_sparkle, R.drawable.ic_star, R.drawable.ic_flag, R.drawable.ic_swords, R.drawable.ic_trophy, R.drawable.ic_crown};
     Popup popup = new Popup(this, T.s("Lawan Komputer", "Versus Computer"), R.drawable.ic_robot, Popup.PINK);
     Button side = Popup.button(this, sideLabel(), R.drawable.ic_swap, Popup.GREY, () -> {});
     side.setOnClickListener(v -> {
@@ -260,14 +277,14 @@ public class MainActivity extends Activity {
     popup.add(side, 8);
     for (int i = 0; i < Chess.LEVELS; i++) {
       int chosen = i;
-      Button b = Popup.button(this, (i + 1) + ". " + levelName(i) + "  —  " + note[i], icons[i], colors[i], () -> {
+      View row = Widgets.tile(this, icons[i], levelName(i), note[i], colors[i], i, () -> {
         level = chosen;
         prefs.edit().putInt("tingkat", chosen).apply();
         popup.dismiss();
         newGame(CPU);
       });
-      b.setTextSize(14);
-      popup.add(b, 8);
+      popup.add(row, 8);
+      Widgets.enter(row);
     }
     popup.button(T.s("Batal", "Cancel"), 0, Popup.GREY, () -> {});
     show(popup);
@@ -408,7 +425,12 @@ public class MainActivity extends Activity {
   private void mark(Button b, String name, boolean on, int color) {
     b.setBackground(Popup.raised(this, on ? color : Popup.GREY));
     b.setPadding(dp(6), dp(9), dp(6), dp(13));
-    b.setText(on ? "✓ " + name : name);
+    b.setText(name);
+    Drawable tick = on ? getDrawable(R.drawable.ic_check) : null;
+    if (tick != null) tick.setBounds(0, 0, dp(18), dp(18));
+    b.setCompoundDrawables(tick, null, null, null);
+    b.setCompoundDrawablePadding(dp(4));
+    b.setGravity(Gravity.CENTER);
     b.setSelected(on);
   }
 
@@ -494,20 +516,20 @@ public class MainActivity extends Activity {
             T.s("Putih jalan dulu. Menang dengan SKAKMAT: raja lawan diserang dan tidak bisa lolos.",
                 "White moves first. Win by CHECKMATE: the enemy king is attacked and cannot escape.")), 8)
         .add(Popup.section(this, R.drawable.ic_touch, T.s("Kontrol", "Controls"), Popup.SKY,
-            T.s("Ketuk bidakmu, lalu titik hijau untuk jalan. Cincin merah berarti bisa dimakan.\nGeser untuk memutar papan, cubit untuk memperbesar.",
-                "Tap your piece, then a green dot to move. A red ring means you can capture.\nDrag to rotate the board, pinch to zoom.")), 10)
+            T.s("• Ketuk bidakmu, lalu titik hijau untuk jalan\n• Cincin merah berarti bisa dimakan\n• Geser untuk memutar papan\n• Cubit untuk memperbesar",
+                "• Tap your piece, then a green dot to move\n• A red ring means you can capture\n• Drag to rotate the board\n• Pinch to zoom")), 10)
         .add(pieces, 10)
         .add(Popup.section(this, R.drawable.ic_sparkle, T.s("Jurus khusus", "Special moves"), Popup.PURPLE,
-            T.s("Rokade: raja geser 2 kotak ke arah benteng, jika keduanya belum pernah jalan, jalur kosong, dan raja tidak sedang atau melewati skak.\n\nEn passant: pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.\n\nPromosi: pion di ujung papan berubah jadi bidak lain.",
-                "Castling: move the king 2 squares toward a rook if neither has moved, the path is empty, and the king is not in or through check.\n\nEn passant: an enemy pawn that just advanced 2 squares beside yours can be captured diagonally, that turn only.\n\nPromotion: a pawn reaching the far side becomes another piece.")), 10)
+            T.s("• Rokade: raja geser 2 kotak ke arah benteng, jika keduanya belum pernah jalan, jalur kosong, dan raja tidak sedang atau melewati skak.\n• En passant: pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.\n• Promosi: pion di ujung papan berubah jadi bidak lain.",
+                "• Castling: move the king 2 squares toward a rook if neither has moved, the path is empty, and the king is not in or through check.\n• En passant: an enemy pawn that just advanced 2 squares beside yours can be captured diagonally, that turn only.\n• Promotion: a pawn reaching the far side becomes another piece.")), 10)
         .add(Popup.section(this, R.drawable.ic_online, T.s("Mabar & skor", "Online & score"), Popup.BLUE,
-            T.s("Buat room, kirim kodenya ke teman. Menang +30, seri +10, kalah +2. Menghilang 2 menit dianggap kalah.",
-                "Create a room and send the code to a friend. Win +30, draw +10, loss +2. Vanishing for 2 minutes forfeits.")), 10)
+            T.s("• Buat room, lalu kirim kodenya ke teman\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
+                "• Create a room and send the code to a friend\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits")), 10)
         .add(Popup.section(this, R.drawable.ic_handshake, T.s("Seri", "Draws"), Popup.GREY,
             T.s("Pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah.", "Stalemate, insufficient material, threefold repetition, or 50 moves.")), 10)
         .add(Popup.section(this, R.drawable.ic_crown, T.s("Tips juara", "Winning tips"), Popup.PINK,
-            T.s("Kuasai tengah. Keluarkan kuda dan gajah lebih awal. Amankan raja dengan rokade.",
-                "Control the centre. Develop knights and bishops early. Castle to protect your king.")), 10)
+            T.s("• Kuasai kotak tengah\n• Keluarkan kuda dan gajah lebih awal\n• Amankan raja dengan rokade",
+                "• Control the centre\n• Develop knights and bishops early\n• Castle to protect your king")), 10)
         .button(T.s("Siap bertanding!", "Ready to play!"), R.drawable.ic_play, Popup.GREEN, () -> {}));
   }
 

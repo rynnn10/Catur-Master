@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
@@ -24,8 +25,6 @@ import android.widget.TextView;
 
 /** Tampilan buatan sendiri: keping bidak, papan hasil makan, contoh tema, dan ubin menu. */
 final class Widgets {
-  private static final String[] GLYPH = {"", "♟︎", "♞︎", "♝︎", "♜︎", "♛︎", "♚︎"};
-
   /** Keping berbingkai emas berisi bidak. Bidak putih di keping gelap, bidak hitam di keping terang. */
   static void coin(Canvas canvas, int type, boolean white, float x, float y, float r) {
     Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -41,18 +40,21 @@ final class Widgets {
     p.setColor(Popup.GOLD);
     canvas.drawCircle(x, y, r - r * .06f, p);
 
-    p.setTextAlign(Paint.Align.CENTER);
-    p.setTextSize(r * 1.45f);
-    float base = y - (p.ascent() + p.descent()) / 2;
-    p.setStrokeWidth(r * .13f);
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.scale(r * .66f, r * .66f);
+    Path shape = Art.piece(type);
+    p.setStyle(Paint.Style.STROKE);
+    p.setStrokeWidth(.2f);
     p.setStrokeJoin(Paint.Join.ROUND);
     p.setColor(white ? 0xFF3B2405 : 0xFFEDE9FE);
-    canvas.drawText(GLYPH[type], x, base, p);
+    canvas.drawPath(shape, p);
     p.setStyle(Paint.Style.FILL);
     p.setColor(Color.BLACK);
-    p.setShader(new LinearGradient(0, y - r * .8f, 0, y + r * .8f,
-        white ? new int[] {0xFFFFFFFF, 0xFFF0C56E} : new int[] {0xFF6D5BD0, 0xFF0E0A22}, null, Shader.TileMode.CLAMP));
-    canvas.drawText(GLYPH[type], x, base, p);
+    p.setShader(new LinearGradient(-.5f, -1, .5f, 1,
+        white ? new int[] {0xFFFFFFFF, 0xFFF0C56E} : new int[] {0xFF7C69E6, 0xFF0E0A22}, null, Shader.TileMode.CLAMP));
+    canvas.drawPath(shape, p);
+    canvas.restore();
   }
 
   static Drawable coinDrawable(int type, boolean white) {
@@ -145,7 +147,7 @@ final class Widgets {
           paint.setTypeface(Typeface.DEFAULT);
           paint.setTextSize(12 * d);
           paint.setTextAlign(Paint.Align.LEFT);
-          c.drawText(T.s("belum ada buruan", "no captures yet"), 64 * d, mid + 4 * d, paint);
+          c.drawText(T.s("belum ada buruan", "no captures yet"), 64 * d, mid + 4.5f * d, paint);
         }
         int points = row == 0 ? lead : -lead;
         if (points > 0) {
@@ -262,7 +264,12 @@ final class Widgets {
     words.addView(sub);
     tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
 
-    tile.setContentDescription(title + ". " + subtitle);
+    return pressable(tile, title + ". " + subtitle, order, action);
+  }
+
+  /** Membuat tampilan bisa ditekan: mengecil saat disentuh, memantul saat dilepas. */
+  private static View pressable(View tile, String description, int order, Runnable action) {
+    tile.setContentDescription(description);
     tile.setClickable(true);
     tile.setFocusable(true);
     tile.setOnTouchListener((v, e) -> {
@@ -278,6 +285,109 @@ final class Widgets {
     });
     tile.setTag(order);
     return tile;
+  }
+
+  /** Tombol utama selebar layar: lencana besar yang berdenyut dan tanda panah. */
+  static View hero(Context c, int icon, String title, String subtitle, int color, int order, Runnable action) {
+    LinearLayout box = new LinearLayout(c);
+    box.setGravity(Gravity.CENTER_VERTICAL);
+    GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+        new int[] {Popup.mix(color, Color.BLACK, .25f), color, Popup.mix(color, Color.WHITE, .3f)});
+    bg.setCornerRadius(Popup.dp(c, 26));
+    bg.setStroke(Popup.dp(c, 2), Popup.GOLD);
+    box.setBackground(bg);
+    box.setElevation(Popup.dp(c, 12));
+    box.setClipChildren(false); // lencana yang berdenyut tidak terpotong
+    box.setClipToPadding(false);
+    box.setPadding(Popup.dp(c, 12), Popup.dp(c, 12), Popup.dp(c, 14), Popup.dp(c, 12));
+
+    ImageView badge = badge(c, icon, 0x55000000, 14);
+    box.addView(badge, new LinearLayout.LayoutParams(Popup.dp(c, 60), Popup.dp(c, 60)));
+    pulse(badge);
+
+    LinearLayout words = Popup.column(c);
+    words.setPadding(Popup.dp(c, 14), 0, Popup.dp(c, 8), 0);
+    words.addView(label(c, title, 21, Color.WHITE, true));
+    words.addView(label(c, subtitle, 12, 0xF2FFFFFF, false));
+    box.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+
+    ImageView arrow = badge(c, R.drawable.ic_play, 0xFFFFD67A, 9);
+    arrow.setColorFilter(0xFF3B2405);
+    box.addView(arrow, new LinearLayout.LayoutParams(Popup.dp(c, 36), Popup.dp(c, 36)));
+    return pressable(box, title + ". " + subtitle, order, action);
+  }
+
+  /** Kartu tegak: lencana ikon di atas, judul dan keterangan di tengah. */
+  static View card(Context c, int icon, String title, String subtitle, int color, int order, Runnable action) {
+    LinearLayout box = Popup.column(c);
+    box.setGravity(Gravity.CENTER_HORIZONTAL);
+    GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        new int[] {Popup.mix(color, Color.WHITE, .22f), color, Popup.mix(color, Color.BLACK, .55f)});
+    bg.setCornerRadius(Popup.dp(c, 22));
+    bg.setStroke(Popup.dp(c, 2), 0x77FFFFFF);
+    box.setBackground(bg);
+    box.setElevation(Popup.dp(c, 8));
+    box.setPadding(Popup.dp(c, 6), Popup.dp(c, 12), Popup.dp(c, 6), Popup.dp(c, 10));
+    box.addView(badge(c, icon, 0x48000000, 11), new LinearLayout.LayoutParams(Popup.dp(c, 50), Popup.dp(c, 50)));
+    TextView head = label(c, title, 14, Color.WHITE, true);
+    head.setGravity(Gravity.CENTER);
+    head.setSingleLine(true);
+    Popup.addRow(box, head, 7);
+    TextView sub = label(c, subtitle, 11, 0xDDFFFFFF, false);
+    sub.setGravity(Gravity.CENTER);
+    sub.setSingleLine(true);
+    Popup.addRow(box, sub, 1);
+    return pressable(box, title + ". " + subtitle, order, action);
+  }
+
+  /** Satu tombol di bilah bawah: lingkaran berwarna dengan nama di bawahnya. */
+  static View nav(Context c, int icon, String name, int color, int order, Runnable action) {
+    LinearLayout box = Popup.column(c);
+    box.setGravity(Gravity.CENTER_HORIZONTAL);
+    ImageView round = new ImageView(c);
+    round.setImageDrawable(Popup.badge(c, icon, color));
+    box.addView(round, new LinearLayout.LayoutParams(Popup.dp(c, 46), Popup.dp(c, 46)));
+    TextView text = label(c, name, 11, 0xFFEDE9FE, false);
+    text.setGravity(Gravity.CENTER);
+    text.setSingleLine(true);
+    Popup.addRow(box, text, 4);
+    return pressable(box, name, order, action);
+  }
+
+  private static ImageView badge(Context c, int icon, int fill, int padDp) {
+    ImageView v = new ImageView(c);
+    v.setImageDrawable(c.getDrawable(icon));
+    GradientDrawable circle = Popup.round(c, fill, 40);
+    circle.setStroke(Popup.dp(c, 2), Popup.GOLD);
+    v.setBackground(circle);
+    int p = Popup.dp(c, padDp);
+    v.setPadding(p, p, p, p);
+    return v;
+  }
+
+  private static TextView label(Context c, String value, float size, int color, boolean title) {
+    TextView t = Popup.text(c, value, size, color);
+    t.setGravity(Gravity.START);
+    if (title) {
+      t.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+      t.setShadowLayer(3, 0, 2, 0x99000000);
+    }
+    return t;
+  }
+
+  private static void pulse(View v) {
+    ValueAnimator beat = ValueAnimator.ofFloat(1, 1.09f);
+    beat.setDuration(850);
+    beat.setRepeatCount(ValueAnimator.INFINITE);
+    beat.setRepeatMode(ValueAnimator.REVERSE);
+    beat.addUpdateListener(a -> {
+      v.setScaleX((float) a.getAnimatedValue());
+      v.setScaleY((float) a.getAnimatedValue());
+    });
+    v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      @Override public void onViewAttachedToWindow(View view) { beat.start(); }
+      @Override public void onViewDetachedFromWindow(View view) { beat.cancel(); }
+    });
   }
 
   /** Mainkan ulang animasi masuk ubin. */
