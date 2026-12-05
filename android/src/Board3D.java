@@ -30,18 +30,28 @@ final class Board3D extends GLSurfaceView implements GLSurfaceView.Renderer {
   }
 
   // petak terang, petak gelap, bingkai, latar atas, latar bawah
-  private static final int[][] THEMES = {
+  static final int[][] THEMES = {
     {0xEED9B6, 0x8E5A3B, 0x4A2A17, 0x4C2A8A, 0x0D0A1F},
     {0xF2E8D0, 0x5E8A52, 0x2F4528, 0x1F6B45, 0x04160D},
     {0xDCE6EE, 0x4F7391, 0x22394D, 0x1678A8, 0x030B1A},
     {0xC9CCD6, 0x3B3F52, 0x14151D, 0x0E4F6E, 0x04050A},
     {0xF6DFE6, 0x9C4466, 0x4A1830, 0xA8326A, 0x16040E},
+    {0xFFF1C1, 0xC0632B, 0x5A2308, 0xE8762C, 0x2B0A12},
+    {0xD7F7F2, 0x138C86, 0x06403F, 0x0FA3B1, 0x021B26},
+    {0xE9D8FF, 0x5B2A9E, 0x1D0B3F, 0xFF2E93, 0x0B0322},
   };
-  static final int THEME_COUNT = THEMES.length;
+
+  static String themeName(int i) {
+    String[] id = {"Galaksi", "Hutan", "Samudra", "Malam", "Mawar", "Senja", "Pirus", "Neon"};
+    String[] en = {"Galaxy", "Forest", "Ocean", "Midnight", "Rose", "Sunset", "Teal", "Neon"};
+    return (T.english ? en : id)[i];
+  }
   private static final long ANIM_MS = 420;
 
   volatile Scene scene = new Scene();
   volatile int theme;
+  private volatile long spinStart;
+  private float[][] shown; // warna yang sedang tampil, mengejar warna tema
   volatile boolean menu = true;
   IntConsumer onSquare;
 
@@ -96,6 +106,13 @@ final class Board3D extends GLSurfaceView implements GLSurfaceView.Renderer {
     yaw = blackSide ? 180 : 0;
     pitch = 50;
     zoom = 1;
+  }
+
+  /** Ganti tema dengan papan berputar sekali. */
+  void applyTheme(int index) {
+    theme = index;
+    spinStart = System.currentTimeMillis();
+    celebrate(-1, 40);
   }
 
   void topView() {
@@ -280,7 +297,18 @@ final class Board3D extends GLSurfaceView implements GLSurfaceView.Renderer {
     float dt = Math.min(0.05f, (now - lastFrame) / 1000f);
     lastFrame = now;
     float seconds = (now % 600000) / 1000f;
-    int[] colors = THEMES[theme % THEMES.length];
+    int[] goal = THEMES[theme % THEMES.length];
+    if (shown == null) {
+      shown = new float[goal.length][3];
+      for (int i = 0; i < goal.length; i++)
+        for (int k = 0; k < 3; k++) shown[i][k] = goal[i] >> (16 - 8 * k) & 255;
+    }
+    int[] colors = new int[goal.length];
+    for (int i = 0; i < goal.length; i++)
+      for (int k = 0; k < 3; k++) {
+        shown[i][k] += ((goal[i] >> (16 - 8 * k) & 255) - shown[i][k]) * Math.min(1, dt * 6);
+        colors[i] |= Math.round(shown[i][k]) << (16 - 8 * k);
+      }
     Scene s = scene;
 
     GLES20.glClearStencil(0);
@@ -299,9 +327,10 @@ final class Board3D extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     // kamera: jarak disesuaikan agar seluruh papan muat di layar potret
     double fov = 36, tan = Math.tan(Math.toRadians(fov / 2));
-    float distance = (float) Math.max(5.1 / (tan * aspect), 5.6 / tan) * (menu ? 1.32f : zoom);
-    float lookY = menu ? -1.2f : 0; // di menu papan digeser naik, menjauhi tombol
-    double a = Math.toRadians(menu ? seconds * 9 : yaw), b = Math.toRadians(menu ? 34 : pitch);
+    float distance = (float) Math.max(5.1 / (tan * aspect), 5.6 / tan) * (menu ? 1.5f : zoom);
+    float lookY = menu ? -2.4f : 0; // di menu papan digeser naik, menjauhi tombol
+    float spin = Math.min(1, (now - spinStart) / 900f);
+    double a = Math.toRadians((menu ? seconds * 9 : yaw) + 360 * spin * spin * (3 - 2 * spin)), b = Math.toRadians(menu ? 34 : pitch);
     eye[0] = (float) (distance * Math.cos(b) * Math.sin(a));
     eye[1] = (float) (distance * Math.sin(b));
     eye[2] = (float) (distance * Math.cos(b) * Math.cos(a));

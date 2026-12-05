@@ -206,27 +206,49 @@ final class Chess {
     return victim == 0 ? 0 : 10000 + 10 * VALUE[victim] - VALUE[Math.abs(board[from(m)])];
   }
 
-  private int search(int depth, int alpha, int beta) {
-    if (depth == 0) return evaluate();
+  private int search(int depth, int alpha, int beta, boolean settle) {
+    if (depth == 0) return settle ? quiet(alpha, beta, 0) : evaluate();
     List<Integer> moves = ordered();
     if (moves.isEmpty()) return inCheck() ? -100000 - depth : 0;
     for (int m : moves) {
-      int score = -apply(m).search(depth - 1, -beta, -alpha);
+      int score = -apply(m).search(depth - 1, -beta, -alpha, settle);
       if (score >= beta) return beta;
       if (score > alpha) alpha = score;
     }
     return alpha;
   }
 
-  /** level: 0 mudah (acak), 1 sedang, 2 sulit. Mengembalikan -1 bila tak ada langkah. */
+  /** Teruskan hanya langkah makan sampai posisi tenang, supaya tidak tertipu pertukaran bidak. */
+  private int quiet(int alpha, int beta, int ply) {
+    int stand = evaluate();
+    if (stand >= beta) return beta;
+    if (stand > alpha) alpha = stand;
+    if (ply >= 6) return alpha;
+    for (int m : ordered()) {
+      if (board[to(m)] == 0) break; // langkah makan diurutkan paling depan
+      int score = -apply(m).quiet(-beta, -alpha, ply + 1);
+      if (score >= beta) return beta;
+      if (score > alpha) alpha = score;
+    }
+    return alpha;
+  }
+
+  static final int LEVELS = 6;
+
+  /**
+   * level 0 pemula (acak), 1 mudah (sering asal), 2 sedang, 3 sulit, 4 master, 5 grandmaster.
+   * Mengembalikan -1 bila tak ada langkah.
+   */
   int bestMove(int level, Random random) {
     List<Integer> moves = ordered();
     if (moves.isEmpty()) return -1;
-    if (level == 0) return moves.get(random.nextInt(moves.size()));
-    int depth = level == 2 ? 4 : 3, best = -1000000;
+    if (level == 0 || (level == 1 && random.nextInt(100) < 35)) return moves.get(random.nextInt(moves.size()));
+    int depth = level >= 4 ? 4 : level, best = -1000000;
     List<Integer> picks = new ArrayList<>();
     for (int m : moves) {
-      int score = -apply(m).search(depth - 1, -1000000, -(best - 1));
+      Chess next = apply(m);
+      int score = level >= 5 ? -next.search(depth - 1, -1000000, -(best - 1), true)
+          : -next.search(depth - 1, -1000000, -(best - 1), false);
       if (score > best) {
         best = score;
         picks.clear();

@@ -34,6 +34,7 @@ final class Popup extends Dialog {
   static Runnable clickSound = () -> {};
 
   private final LinearLayout card, body, actions;
+  float dim = 0.72f;
 
   // ---------- pembuat tampilan ----------
   static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
@@ -144,8 +145,20 @@ final class Popup extends Dialog {
     parent.addView(child, p);
   }
 
-  /** Kartu isi: judul berwarna lalu teks. */
-  static LinearLayout section(Context c, String heading, int color, CharSequence content) {
+  /** Ikon putih di atas lingkaran bergradasi berbingkai emas. */
+  static Drawable badge(Context c, int icon, int color) {
+    GradientDrawable circle = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        new int[] {mix(color, Color.WHITE, 0.45f), color, mix(color, Color.BLACK, 0.35f)});
+    circle.setShape(GradientDrawable.OVAL);
+    circle.setStroke(dp(c, 2), GOLD);
+    LayerDrawable layers = new LayerDrawable(new Drawable[] {circle, c.getDrawable(icon)});
+    int inset = dp(c, 7);
+    layers.setLayerInset(1, inset, inset, inset, inset);
+    return layers;
+  }
+
+  /** Kartu isi: lencana ikon, judul berwarna, lalu teks. */
+  static LinearLayout section(Context c, int icon, String heading, int color, CharSequence content) {
     LinearLayout box = column(c);
     GradientDrawable bg = round(c, 0x22FFFFFF, 16);
     bg.setStroke(dp(c, 1), color & 0x88FFFFFF);
@@ -153,7 +166,13 @@ final class Popup extends Dialog {
     box.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
     TextView h = text(c, heading, 17, mix(color, Color.WHITE, 0.45f));
     h.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-    h.setGravity(Gravity.START);
+    h.setGravity(Gravity.CENTER_VERTICAL);
+    if (icon != 0) {
+      Drawable d = badge(c, icon, color);
+      d.setBounds(0, 0, dp(c, 34), dp(c, 34));
+      h.setCompoundDrawables(d, null, null, null);
+      h.setCompoundDrawablePadding(dp(c, 10));
+    }
     box.addView(h);
     if (content != null) {
       TextView t = text(c, content, 14, 0xFFE8E4F8);
@@ -235,7 +254,7 @@ final class Popup extends Dialog {
     w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     w.setLayout((int) (getContext().getResources().getDisplayMetrics().widthPixels * 0.9f), -2);
     w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-    w.setDimAmount(0.72f);
+    w.setDimAmount(dim);
     card.setAlpha(0);
     card.setScaleX(0.7f);
     card.setScaleY(0.7f);

@@ -3,3 +3,4 @@ android/build/
 *.apk.idsig
 android/catur.keystore
 rilis/
+server/Rules.js

@@ -61,12 +61,12 @@ final class Updater {
 
   // ---------- bagikan ----------
   void share() {
-    new Popup(activity, "Ajak Temanmu!", R.drawable.ic_share, Popup.GREEN)
-        .message("Sebarkan Catur Master dan cari lawan tangguh.")
-        .button("Kirim file APK", R.drawable.ic_update, Popup.GREEN, this::shareApk)
-        .button("Bagikan tautan unduhan", R.drawable.ic_share, Popup.SKY, () -> send(new Intent(Intent.ACTION_SEND)
-            .setType("text/plain").putExtra(Intent.EXTRA_TEXT, "♟ Main Catur Master 3D! Unduh di sini: " + PAGE)))
-        .button("Batal", 0, Popup.GREY, () -> {})
+    new Popup(activity, T.s("Ajak Temanmu!", "Invite Friends!"), R.drawable.ic_share, Popup.GREEN)
+        .message(T.s("Sebarkan Catur Master dan cari lawan tangguh.", "Spread Catur Master and find worthy rivals."))
+        .button(T.s("Kirim file APK", "Send APK file"), R.drawable.ic_update, Popup.GREEN, this::shareApk)
+        .button(T.s("Bagikan tautan unduhan", "Share download link"), R.drawable.ic_share, Popup.SKY, () -> send(new Intent(Intent.ACTION_SEND)
+            .setType("text/plain").putExtra(Intent.EXTRA_TEXT, T.s("Main Catur Master 3D! Unduh di sini: ", "Play Catur Master 3D! Download: ") + PAGE)))
+        .button(T.s("Batal", "Cancel"), 0, Popup.GREY, () -> {})
         .show();
   }
 
@@ -81,23 +81,23 @@ final class Updater {
       Uri uri = ShareProvider.uri(apk);
       Intent intent = new Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive")
           .putExtra(Intent.EXTRA_STREAM, uri)
-          .putExtra(Intent.EXTRA_TEXT, "Catur Master 3D. Versi terbaru: " + PAGE)
+          .putExtra(Intent.EXTRA_TEXT, T.s("Catur Master 3D. Versi terbaru: ", "Catur Master 3D. Latest version: ") + PAGE)
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
       intent.setClipData(ClipData.newUri(activity.getContentResolver(), apk.getName(), uri));
       send(intent);
     } catch (Exception e) {
-      toast("Gagal menyiapkan APK: " + e.getMessage());
+      toast(T.s("Gagal menyiapkan APK: ", "Could not prepare APK: ") + e.getMessage());
     }
   }
 
   private void send(Intent intent) {
-    activity.startActivity(Intent.createChooser(intent, "Bagikan Catur Master"));
+    activity.startActivity(Intent.createChooser(intent, T.s("Bagikan Catur Master", "Share Catur Master")));
   }
 
   // ---------- riwayat versi ----------
   void history() {
-    Popup popup = new Popup(activity, "Jejak Pembaruan", R.drawable.ic_update, Popup.SKY)
-        .message("Versi terpasang: v" + version());
+    Popup popup = new Popup(activity, T.s("Jejak Pembaruan", "Update History"), R.drawable.ic_update, Popup.SKY)
+        .message(T.s("Versi terpasang: v", "Installed version: v") + version());
     try (InputStream in = activity.getResources().openRawResource(R.raw.riwayat);
          Scanner s = new Scanner(in, "UTF-8")) {
       int[] colors = {Popup.ORANGE, Popup.SKY, Popup.PURPLE, Popup.GREEN, Popup.PINK};
@@ -106,14 +106,15 @@ final class Updater {
         if (block.trim().isEmpty()) continue;
         String[] lines = block.split("\n", 2);
         boolean installed = lines[0].startsWith(version() + " ");
-        popup.add(Popup.section(activity, (i == 0 ? "🚀 " : "📦 ") + "Versi " + lines[0] + (installed ? "  ✅" : ""),
+        popup.add(Popup.section(activity, installed ? R.drawable.ic_check : i == 0 ? R.drawable.ic_rocket : R.drawable.ic_box,
+            T.s("Versi ", "Version ") + lines[0],
             colors[i % colors.length], lines.length > 1 ? lines[1].trim() : ""), 10);
         i++;
       }
     } catch (Exception e) {
-      popup.message("Riwayat tidak tersedia.");
+      popup.message(T.s("Riwayat tidak tersedia.", "History unavailable."));
     }
-    popup.button("Tutup", 0, Popup.GREY, () -> {}).show();
+    popup.button(T.s("Tutup", "Close"), 0, Popup.GREY, () -> {}).show();
   }
 
   // ---------- update ----------
@@ -176,14 +177,14 @@ final class Updater {
     ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
     bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Popup.GOLD));
     bar.setVisibility(ProgressBar.GONE);
-    Popup popup = new Popup(activity, "Versi Baru!", R.drawable.ic_update, Popup.GREEN)
+    Popup popup = new Popup(activity, T.s("Versi Baru!", "New Version!"), R.drawable.ic_update, Popup.GREEN)
         .message("v" + version() + "  ➜  v" + tag)
-        .add(Popup.section(activity, "🎁 Yang baru", Popup.GREEN, notes), 10)
+        .add(Popup.section(activity, R.drawable.ic_gift, T.s("Yang baru", "What is new"), Popup.GREEN, notes), 10)
         .add(bar, 10)
-        .message("Data tetap ada. Jangan uninstall.");
+        .message(T.s("Data tetap ada. Jangan uninstall.", "Your data is kept. Do not uninstall."));
     File[] ready = {null};
     Button[] later = {null}, go = {null};
-    go[0] = popup.addButton("Update sekarang", R.drawable.ic_update, Popup.GREEN, () -> {
+    go[0] = popup.addButton(T.s("Update sekarang", "Update now"), R.drawable.ic_update, Popup.GREEN, () -> {
       if (ready[0] != null) {
         install(ready[0]);
         return;
@@ -191,23 +192,23 @@ final class Updater {
       go[0].setEnabled(false);
       later[0].setEnabled(false);
       popup.setCancelable(false);
-      go[0].setText("Mengunduh…");
+      go[0].setText(T.s("Mengunduh…", "Downloading…"));
       bar.setVisibility(ProgressBar.VISIBLE);
       download(tag, url, bar, (file, error) -> {
         popup.setCancelable(true);
         go[0].setEnabled(true);
         later[0].setEnabled(true);
         if (error != null) {
-          go[0].setText("Coba lagi");
-          toast("Unduhan gagal: " + error);
+          go[0].setText(T.s("Coba lagi", "Try again"));
+          toast(T.s("Unduhan gagal: ", "Download failed: ") + error);
         } else {
           ready[0] = file;
-          go[0].setText("Pasang");
+          go[0].setText(T.s("Pasang", "Install"));
           install(file);
         }
       });
     });
-    later[0] = popup.addButton("Nanti saja", 0, Popup.GREY, popup::dismiss);
+    later[0] = popup.addButton(T.s("Nanti saja", "Later"), 0, Popup.GREY, popup::dismiss);
     popup.setCanceledOnTouchOutside(false);
     dialog = popup;
     popup.show();
@@ -251,7 +252,7 @@ final class Updater {
   /** Android memeriksa tanda tangan: APK dengan kunci berbeda ditolak. */
   private void install(File apk) {
     if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
-      toast("Aktifkan \"Izinkan dari sumber ini\", kembali, lalu tekan Pasang.");
+      toast(T.s("Aktifkan \"Izinkan dari sumber ini\", kembali, lalu tekan Pasang.", "Enable \"Allow from this source\", come back, then tap Install."));
       activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
           Uri.parse("package:" + activity.getPackageName())));
       return;

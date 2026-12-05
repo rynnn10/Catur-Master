@@ -1,0 +1,160 @@
+// Server Mabar Catur Master (Google Apps Script). Pasang: lihat server/PANDUAN.md
+// Butuh berkas kedua di proyek GAS berisi salinan rules.js (aturan catur dipakai ulang di sini),
+// jadi langkah, hasil, dan skor ditentukan server, bukan oleh HP pemain.
+
+var ROOM_TTL = 21600; // detik (6 jam, batas CacheService)
+var IDLE_LIMIT = 120000; // ms: lawan yang menghilang selama ini dianggap kalah
+var MIN_PLIES = 6; // ponytail: cukup untuk menahan "buat room lalu menyerah"; anti-curang akun ganda butuh login
+var PROMO = { 2: "N", 3: "B", 4: "R", 5: "Q" };
+
+function doGet(e) {
+  return ContentService.createTextOutput(JSON.stringify(handle(e.parameter)))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function handle(p) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    return route(p);
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function fail(code) {
+  throw new Error(code);
+}
+
+function route(p) {
+  var id = String(p.id || "");
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) fail("id");
+  var name = String(p.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16) || "Pemain";
+  if (p.action === "top") return { ok: true, top: leaderboard(id) };
+  if (p.action === "create") return create(id, name);
+
+  var room = loadRoom(String(p.room || ""));
+  if (p.action === "join") return join(room, id, name);
+  var me = room.ids.w === id ? "w" : room.ids.b === id ? "b" : fail("player");
+  var now = Date.now();
+
+  if (p.action === "leave") {
+    if (room.status === "waiting") room.status = "done";
+    else if (room.status === "playing") finish(room, other(me), "resign");
+  } else if (room.status === "playing") {
+    var foe = other(me);
+    if (now - room.seen[foe] > IDLE_LIMIT) finish(room, me, "timeout");
+    else {
+      room.seen[me] = now;
+      if (p.action === "move") play(room, me, Number(p.n), Number(p.move));
+    }
+  } else if (p.action === "move") fail("over");
+  saveRoom(room);
+  return view(room, me);
+}
+
+function create(id, name) {
+  var cache = CacheService.getScriptCache();
+  var code;
+  do code = String(10000 + Math.floor(Math.random() * 90000));
+  while (cache.get("r:" + code));
+  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, seen: {}, moves: [], result: null, winner: null };
+  saveRoom(room);
+  return view(room, "w");
+}
+
+function join(room, id, name) {
+  if (room.ids.b === id) return view(room, "b");
+  if (room.status !== "waiting" || room.ids.w === id) fail("full");
+  room.ids.b = id;
+  room.names.b = name;
+  room.status = "playing";
+  room.seen = { w: Date.now(), b: Date.now() };
+  saveRoom(room);
+  return view(room, "b");
+}
+
+function loadRoom(code) {
+  var text = /^\d{5}$/.test(code) && CacheService.getScriptCache().get("r:" + code);
+  return text ? JSON.parse(text) : fail("room");
+}
+
+function saveRoom(room) {
+  CacheService.getScriptCache().put("r:" + room.code, JSON.stringify(room), ROOM_TTL);
+}
+
+function view(room, me) {
+  return {
+    ok: true, room: room.code, color: me, status: room.status, moves: room.moves,
+    white: room.names.w, black: room.names.b || null, result: room.result, winner: room.winner,
+  };
+}
+
+// langkah dikirim sebagai angka: asal | tujuan<<6 | promosi<<12 (petak = baris*8 + kolom)
+function decode(m) {
+  return { from: { row: (m & 63) >> 3, col: m & 7 }, to: { row: ((m >> 6) & 63) >> 3, col: (m >> 6) & 7 }, promo: m >> 12 };
+}
+
+function play(room, me, n, code) {
+  if (n !== room.moves.length) fail("sync");
+  var state = newState();
+  var seen = {};
+  seen[positionKey(state)] = 1;
+  room.moves.forEach(function (m) {
+    var d = decode(m);
+    state = applyMove(state, d.from, d.to, PROMO[d.promo] || "Q");
+    var key = positionKey(state);
+    seen[key] = (seen[key] || 0) + 1;
+  });
+  if (state.turn !== me) fail("turn");
+  if (!(code >= 0 && code < 6 << 12 && Math.floor(code) === code)) fail("illegal");
+  var d = decode(code);
+  var piece = state.board[d.from.row][d.from.col];
+  if (!piece || piece[0] !== me) fail("illegal");
+  var legal = legalMoves(state, d.from.row, d.from.col).some(function (t) {
+    return t.row === d.to.row && t.col === d.to.col;
+  });
+  var promotes = piece[1] === "P" && (d.to.row === 0 || d.to.row === 7);
+  if (!legal || promotes !== Boolean(PROMO[d.promo]) || (!promotes && d.promo !== 0)) fail("illegal");
+
+  state = applyMove(state, d.from, d.to, PROMO[d.promo] || "Q");
+  room.moves.push(code);
+  var key = positionKey(state);
+  var result = gameResult(state) || (seen[key] >= 2 ? "repetition" : null);
+  if (result) finish(room, result === "checkmate" ? me : null, result);
+}
+
+function finish(room, winner, result) {
+  room.status = "done";
+  room.winner = winner;
+  room.result = result;
+  if (room.moves.length < MIN_PLIES) return;
+  ["w", "b"].forEach(function (color) {
+    addScore(room.ids[color], room.names[color], !winner ? "d" : winner === color ? "w" : "l");
+  });
+}
+
+function addScore(id, name, outcome) {
+  var store = PropertiesService.getScriptProperties();
+  var player = JSON.parse(store.getProperty("p:" + id) || '{"s":0,"w":0,"d":0,"l":0}');
+  player.n = name;
+  player[outcome]++;
+  player.s += { w: 30, d: 10, l: 2 }[outcome];
+  store.setProperty("p:" + id, JSON.stringify(player));
+}
+
+// ponytail: membaca semua pemain tiap kali; pindah ke Spreadsheet kalau sudah ribuan
+function leaderboard(id) {
+  var all = PropertiesService.getScriptProperties().getProperties();
+  var list = Object.keys(all)
+    .filter(function (k) { return k.indexOf("p:") === 0; })
+    .map(function (k) {
+      var p = JSON.parse(all[k]);
+      return { n: p.n, s: p.s, w: p.w, d: p.d, l: p.l, me: k === "p:" + id };
+    })
+    .sort(function (a, b) { return b.s - a.s || b.w - a.w; });
+  return list.map(function (p, i) { p.rank = i + 1; return p; })
+    .filter(function (p) { return p.rank <= 20 || p.me; });
+}
