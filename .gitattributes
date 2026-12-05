@@ -1,0 +1,2 @@
+# skrip sh rusak kalau diberi akhir baris Windows
+*.sh text eol=lf
