@@ -18,15 +18,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 /** Bagikan APK, riwayat versi, dan update lewat GitHub Releases (repo publik, tanpa token). */
 final class Updater {
   private static final String REPO = "rynnn10/Catur-Master";
-  private static final String LATEST = "https://api.github.com/repos/" + REPO + "/releases/latest";
   private static final String DOWNLOADS = "https://github.com/" + REPO + "/releases/download/";
   static final String PAGE = "https://github.com/" + REPO + "/releases/latest";
 
@@ -129,43 +125,51 @@ final class Updater {
     return c;
   }
 
-  /** Dipanggil tiap aplikasi dibuka; popup hanya muncul bila ada versi baru. Gagal atau offline: diam. */
+  /**
+   * Dipanggil tiap aplikasi dibuka; popup hanya muncul bila ada versi baru. Gagal atau offline: diam.
+   * Memakai alamat web rilis, bukan api.github.com: API dibatasi 60 permintaan per jam per IP
+   * (di jaringan seluler IP dipakai bersama) lalu menjawab 403.
+   */
   void check() {
     long now = System.currentTimeMillis();
-    if (busy || (dialog != null && dialog.isShowing()) || now - lastCheck < 60_000) return; // GitHub membatasi 60 permintaan per jam
+    if (busy || (dialog != null && dialog.isShowing()) || now - lastCheck < 60_000) return;
     lastCheck = now;
     busy = true;
     new Thread(() -> {
-      String tag = null, notes = "", url = null;
+      String tag = null, notes = "";
       boolean failed = false;
       try {
-        HttpURLConnection c = open(LATEST);
+        HttpURLConnection c = open(PAGE);
+        c.setInstanceFollowRedirects(false);
         int code = c.getResponseCode();
-        if (code == 200) {
-          JSONObject release;
-          try (Scanner s = new Scanner(c.getInputStream(), "UTF-8")) {
-            release = new JSONObject(s.useDelimiter("\\A").next());
-          }
-          JSONArray assets = release.getJSONArray("assets");
-          for (int i = 0; i < assets.length(); i++) {
-            JSONObject a = assets.getJSONObject(i);
-            if (a.getString("name").endsWith(".apk")) url = a.getString("browser_download_url");
-          }
-          tag = release.getString("tag_name").replaceFirst("^v", "");
-          notes = release.optString("body", "").trim();
-        } else failed = code != 404; // 404: belum ada rilis
+        if (code / 100 == 3) tag = Version.fromLocation(c.getHeaderField("Location"));
+        else failed = true;
+        if (tag != null && Version.newer(tag, version())) notes = read(DOWNLOADS + "v" + tag + "/catatan.txt");
       } catch (Exception e) {
         failed = true;
       }
-      String found = tag, body = notes, link = url;
+      String found = tag, body = notes;
       boolean retry = failed;
       activity.runOnUiThread(() -> {
         busy = false;
         if (retry) lastCheck = 0; // coba lagi saat aplikasi dibuka berikutnya
-        if (activity.isFinishing()) return;
-        if (found != null && link != null && Version.newer(found, version())) offer(found, body, link);
+        if (activity.isFinishing() || found == null || !Version.newer(found, version())) return;
+        offer(found, body, DOWNLOADS + "v" + found + "/CaturMaster-v" + found + ".apk");
       });
     }).start();
+  }
+
+  /** Catatan rilis; kosong kalau tidak ada, karena update tetap bisa ditawarkan. */
+  private static String read(String url) {
+    try {
+      HttpURLConnection c = open(url);
+      if (c.getResponseCode() != 200) return "";
+      try (Scanner s = new Scanner(c.getInputStream(), "UTF-8")) {
+        return s.useDelimiter("\\A").hasNext() ? s.next().trim() : "";
+      }
+    } catch (IOException e) {
+      return "";
+    }
   }
 
   private void offer(String tag, String notes, String url) {

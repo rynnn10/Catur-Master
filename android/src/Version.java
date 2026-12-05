@@ -12,6 +12,14 @@ final class Version {
     return false;
   }
 
+  /** Nomor versi dari alamat pengalihan ".../releases/tag/v2.3.4", atau null bila belum ada rilis. */
+  static String fromLocation(String location) {
+    if (location == null) return null;
+    int i = location.lastIndexOf("/releases/tag/v");
+    String v = i < 0 ? "" : location.substring(i + 15);
+    return v.matches("[0-9]+(\\.[0-9]+)*") ? v : null;
+  }
+
   private static int part(String[] v, int i) {
     try {
       return i < v.length ? Integer.parseInt(v[i]) : 0;

@@ -26,6 +26,9 @@ public class ChessTest {
     check(Version.newer("v2.10", "2.9"), "versi naik");
     check(!Version.newer("2.1", "2.1.0"), "versi sama");
     check(!Version.newer("2.0.9", "2.1"), "versi lama");
+    check("2.2.7".equals(Version.fromLocation("https://github.com/a/b/releases/tag/v2.2.7")), "tag");
+    check(Version.fromLocation("https://github.com/a/b/releases") == null, "belum ada rilis");
+    check(Version.fromLocation("https://github.com/a/b/releases/tag/v1/../x") == null, "tag aneh");
     System.out.println("Chess OK");
   }
 }
