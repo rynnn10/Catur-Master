@@ -1,1268 +1,497 @@
-document.addEventListener("DOMContentLoaded", () => {
-  // =======================================================
-  //  1. DEKLARASI ELEMEN & VARIABEL
-  // =======================================================
+// UI. Aturan catur & AI ada di rules.js.
+const $ = (id) => document.getElementById(id);
+const boardEl = $("chess-board");
+const boardWrapper = document.querySelector(".board-wrapper");
+const startMenu = $("start-menu");
+const gameContainer = $("game-container");
+const gameMenu = $("game-menu");
+const promotionModal = $("promotion-modal");
 
-  const boardWrapper = document.querySelector(".board-wrapper");
-  const startMenu = document.getElementById("start-menu");
-  const gameContainer = document.getElementById("game-container");
-  const playVsPlayerBtn = document.getElementById("play-vs-player-btn");
-  const showAiLevelsBtn = document.getElementById("show-ai-levels-btn");
-  const boardElement = document.getElementById("chess-board");
-  const undoBtn = document.getElementById("undo-btn");
-  const themeBtn = document.getElementById("theme-btn");
-  const swapColorBtn = document.getElementById("swap-color-btn");
-  const menuToggleBtn = document.getElementById("menu-toggle-btn");
-  const gameMenu = document.getElementById("game-menu");
-  const menuHomeBtn = document.getElementById("menu-home-btn");
-  const menuResetBtn = document.getElementById("menu-reset-btn");
-  const menuSoundBtn = document.getElementById("menu-sound-btn");
-  const statusBar = document.getElementById("status-bar");
-  const whiteCapturedElement = document.getElementById("white-captured");
-  const blackCapturedElement = document.getElementById("black-captured");
-  const promotionModal = document.getElementById("promotion-modal");
-  const promotionChoices = document.querySelector(".promotion-choices");
-  const levelSelectionModal = document.getElementById("level-selection-modal");
-  const aiLevelButtons = document.querySelectorAll(".ai-level-btn");
-  const closeModalButtons = document.querySelectorAll(".close-modal-btn");
-  const checkModal = document.getElementById("check-modal");
-  const gameOverModal = document.getElementById("game-over-modal");
-  const gameOverTitle = document.getElementById("game-over-title");
-  const gameOverMessage = document.getElementById("game-over-message");
-  const playAgainBtn = document.getElementById("play-again-btn");
-  const mainMenuBtn = document.getElementById("main-menu-btn");
-  const colorIndicatorIcon = document.getElementById("color-indicator-icon");
-  const colorIndicatorText = document.getElementById("color-indicator-text");
-  const GAME_STATE_KEY = "chess_game_state";
+const SAVE_KEY = "chess_game_v2";
+const AI_DELAY = 450; // ms, jeda sebelum bot berpikir
+// ︎ memaksa bentuk teks, supaya bidak tidak berubah jadi emoji di Windows/Android
+const GLYPH = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+const POINTS = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
+const THEMES = ["", "wood-theme", "dark-theme", "green-theme", "blue-theme"];
+const LEVELS = { easy: "Mudah", medium: "Sedang", hard: "Sulit" };
+const colorName = (c) => (c === "w" ? "Putih" : "Hitam");
 
-  let isSoundOn = true;
-  let hasUserInteracted = false;
-  let boardState = [],
-    currentPlayer = "w",
-    selectedSquare = null,
-    legalMoves = [];
-  let moveHistory = [],
-    enPassantTarget = null,
-    castlingRights = { w: { k: true, q: true }, b: { k: true, q: true } };
-  let isGameOver = false,
-    gameMode = "player",
-    aiDifficulty = "medium";
-  let capturedPieces = { w: [], b: [] },
-    lastMove = { from: null, to: null };
-  let playerColor = "w";
-  let aiMoveTimeout = null;
-  let aiMoveDelay = 2000; // Default 500ms, bisa disesuaikan
+const sounds = {
+  start: new Audio("gmmulai.mp3"),
+  check: new Audio("skak.mp3"),
+  mate: new Audio("skakmat.mp3"),
+  win: new Audio("menang.wav"),
+  lose: new Audio("kalah.mp3"),
+  draw: new Audio("seri.mp3"),
+};
+const backsound = new Audio("backsound.mp3");
+backsound.loop = true;
+backsound.volume = 0.35;
 
-  const pieces = {
-    wK: "♔",
-    wQ: "♕",
-    wR: "♖",
-    wB: "♗",
-    wN: "♘",
-    wP: "♙",
-    bK: "♚",
-    bQ: "♛",
-    bR: "♜",
-    bB: "♝",
-    bN: "♞",
-    bP: "♟",
-  };
-  const pieceValues = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
-  const sounds = {
-    start: new Audio("gmmulai.mp3"),
-    move: new Audio("gerak.mp3"),
-    check: new Audio("skak.mp3"),
-    win: new Audio("menang.wav"),
-    lose: new Audio("kalah.mp3"),
-    draw: new Audio("seri.mp3"),
-  };
-  const backsound = new Audio("backsound.mp3");
-  backsound.loop = true;
-  const themes = ["", "dark-theme", "green-theme", "blue-theme"];
-  let currentThemeIndex = 0;
-  const backgroundImages = [
-    "assets/bg1.png",
-    "assets/bg2.png",
-    "assets/bg3.png",
-    "assets/bg4.png",
-    "assets/bg5.png",
-  ];
-  // Di bagian deklarasi variabel, tambahkan:
-  const shareBtn = document.getElementById("share-btn");
+let isSoundOn = localStorage.getItem("chess_sound") !== "off";
+let themeIndex = Number(localStorage.getItem("chess_theme")) % THEMES.length || 0;
+let playerColor = localStorage.getItem("chess_color") === "b" ? "b" : "w";
+let game = null; // { state, history, captured, lastMove, mode, level, playerColor, over }
+let is3d = localStorage.getItem("chess_3d") !== "off";
+let selected = null;
+let targets = [];
+let aiTimer = null;
+let checkTimer = null;
 
-  // Di bagian event listeners, tambahkan:
-  shareBtn.addEventListener("click", shareGameResult);
+const isAiTurn = () => game.mode === "ai" && game.state.turn !== game.playerColor;
 
-  // Tambahkan fungsi baru untuk berbagi hasil permainan
-  async function shareGameResult() {
-    try {
-      // Sembunyikan modal sementara untuk mengambil screenshot
-      gameOverModal.classList.add("hidden");
+function playFx(name) {
+  if (isSoundOn) sfx(name);
+}
 
-      // Tunggu sejenak agar modal benar-benar tersembunyi
-      await new Promise((resolve) => setTimeout(resolve, 100));
+const buzz = (ms) => navigator.vibrate?.(ms);
 
-      // Ambil screenshot dari board-wrapper
-      const boardWrapper = document.querySelector(".board-wrapper");
-      const canvas = await html2canvas(boardWrapper, {
-        backgroundColor: null,
-        scale: 2, // Untuk kualitas yang lebih baik
-      });
-
-      // Tampilkan kembali modal
-      gameOverModal.classList.remove("hidden");
-
-      // Konversi canvas ke blob
-      canvas.toBlob(async (blob) => {
-        const file = new File([blob], "chess_result.png", {
-          type: "image/png",
-        });
-
-        // Cek apakah Web Share API didukung
-        if (navigator.share) {
-          try {
-            await navigator.share({
-              title: "Hasil Permainan Catur",
-              text: `Saya baru saja ${gameOverTitle.textContent.toLowerCase()} dalam permainan catur!`,
-              files: [file],
-            });
-          } catch (err) {
-            console.log("Error sharing:", err);
-            fallbackShare(canvas);
-          }
-        } else {
-          fallbackShare(canvas);
-        }
-      }, "image/png");
-    } catch (error) {
-      console.error("Error generating screenshot:", error);
-      gameOverModal.classList.remove("hidden");
-      alert("Gagal membuat screenshot. Silakan coba lagi.");
-    }
+// serpihan beterbangan dari elemen (makan bidak / menang)
+function burst(el, count, spread) {
+  const box = el.getBoundingClientRect();
+  for (let i = 0; i < count; i++) {
+    const bit = document.createElement("i");
+    bit.className = "bit";
+    bit.style.left = box.left + box.width / 2 + "px";
+    bit.style.top = box.top + box.height / 2 + "px";
+    bit.style.background = `hsl(${Math.random() * 360} 95% 60%)`;
+    document.body.appendChild(bit);
+    const angle = Math.random() * Math.PI * 2;
+    const far = spread * (0.3 + Math.random());
+    bit.animate(
+      [
+        { transform: "none", opacity: 1 },
+        { transform: `translate(${Math.cos(angle) * far}px, ${Math.sin(angle) * far + spread / 2}px) rotate(${far * 5}deg)`, opacity: 0 },
+      ],
+      { duration: 600 + Math.random() * 800, easing: "cubic-bezier(.15,.7,.4,1)" }
+    ).onfinish = () => bit.remove();
   }
+}
 
-  function fallbackShare(canvas) {
-    // Fallback untuk browser yang tidak mendukung Web Share API
-    const dataUrl = canvas.toDataURL("image/png");
-    const link = document.createElement("a");
-    link.download = "chess_result.png";
-    link.href = dataUrl;
+function playSound(sound) {
+  if (!isSoundOn) return;
+  sound.currentTime = 0;
+  sound.play().catch(() => {}); // browser menolak sebelum ada klik
+}
 
-    // Buat popup untuk opsi berbagi
-    const shareModal = document.createElement("div");
-    shareModal.className = "modal-overlay";
-    shareModal.innerHTML = `
-    <div class="modal-content">
-      <h2>Bagikan Hasil Permainan</h2>
-      <p>Simpan gambar atau bagikan melalui:</p>
-      <div class="share-options">
-        <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-          dataUrl
-        )}" target="_blank">
-          <i class="fab fa-facebook"></i> Facebook
-        </a>
-        <a href="https://twitter.com/intent/tweet?text=Saya baru saja ${encodeURIComponent(
-          gameOverTitle.textContent.toLowerCase()
-        )} dalam permainan catur!&url=${encodeURIComponent(
-      dataUrl
-    )}" target="_blank">
-          <i class="fab fa-twitter"></i> Twitter
-        </a>
-        <a href="#" id="download-image">
-          <i class="fas fa-download"></i> Simpan Gambar
-        </a>
-      </div>
-      <button class="close-share-modal">Tutup</button>
-    </div>
-  `;
+function updateMusic() {
+  if (isSoundOn && !document.hidden && !gameContainer.classList.contains("hidden")) backsound.play().catch(() => {});
+  else backsound.pause();
+}
 
-    document.body.appendChild(shareModal);
+function pieceEl(code) {
+  const el = document.createElement("span");
+  el.className = "piece " + (code[0] === "w" ? "white" : "black");
+  el.textContent = GLYPH[code[1]] + "︎";
+  return el;
+}
 
-    // Event listener untuk tombol download
-    shareModal
-      .querySelector("#download-image")
-      .addEventListener("click", (e) => {
-        e.preventDefault();
-        link.click();
-      });
+// ---------- simpan / muat ----------
+function save() {
+  if (game.over) localStorage.removeItem(SAVE_KEY);
+  else localStorage.setItem(SAVE_KEY, JSON.stringify(game));
+}
 
-    // Event listener untuk tombol tutup
-    shareModal
-      .querySelector(".close-share-modal")
-      .addEventListener("click", () => {
-        document.body.removeChild(shareModal);
-      });
-  }
-  // =======================================================
-  //  2. DEKLARASI FUNGSI
-  // =======================================================
-  // Fungsi untuk menyimpan state game
-  function saveGameState() {
-    const gameState = {
-      boardState,
-      currentPlayer,
-      moveHistory,
-      enPassantTarget,
-      castlingRights,
-      isGameOver,
-      gameMode,
-      aiDifficulty,
-      capturedPieces,
-      lastMove,
-      playerColor,
-    };
-    localStorage.setItem(GAME_STATE_KEY, JSON.stringify(gameState));
-  }
-  // Fungsi untuk memuat state game
-  function loadGameState() {
-    const savedState = localStorage.getItem(GAME_STATE_KEY);
-    if (savedState) {
-      const gameState = JSON.parse(savedState);
-
-      boardState = gameState.boardState;
-      currentPlayer = gameState.currentPlayer;
-      moveHistory = gameState.moveHistory;
-      enPassantTarget = gameState.enPassantTarget;
-      castlingRights = gameState.castlingRights;
-      isGameOver = gameState.isGameOver;
-      gameMode = gameState.gameMode;
-      aiDifficulty = gameState.aiDifficulty;
-      capturedPieces = gameState.capturedPieces;
-      lastMove = gameState.lastMove;
-      playerColor = gameState.playerColor;
-
-      return true;
-    }
-    return false;
-  }
-
-  // Fungsi untuk menghapus state game yang tersimpan
-  function clearSavedGame() {
-    localStorage.removeItem(GAME_STATE_KEY);
-  }
-  const playSound = (sound) => {
-    if (!isSoundOn || !hasUserInteracted) return;
-    sound.currentTime = 0;
-    sound.play().catch((e) => {});
-  };
-  function isValid(row, col) {
-    return row >= 0 && row < 8 && col >= 0 && col < 8;
-  }
-  function getSquareElement(row, col) {
-    return boardElement.querySelector(`[data-row='${row}'][data-col='${col}']`);
-  }
-  function simulateMove(board, move) {
-    const newBoard = JSON.parse(JSON.stringify(board));
-    const pieceToMove = newBoard[move.from.row][move.from.col];
-    newBoard[move.to.row][move.to.col] = pieceToMove;
-    newBoard[move.from.row][move.from.col] = null;
-    return newBoard;
-  }
-  function findKing(color, board) {
-    const king = color + "K";
-    for (let r = 0; r < 8; r++)
-      for (let c = 0; c < 8; c++)
-        if (board[r][c] === king) return { row: r, col: c };
+function loadSaved() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE_KEY));
+    return data?.state?.board?.length === 8 ? data : null;
+  } catch {
+    localStorage.removeItem(SAVE_KEY);
     return null;
   }
-  function setRandomBackground() {
-    const randomIndex = Math.floor(Math.random() * backgroundImages.length);
-    document.body.style.backgroundImage = `url('${backgroundImages[randomIndex]}')`;
-  }
+}
 
-  function toggleTheme() {
-    const currentTheme = themes[currentThemeIndex];
-    if (currentTheme) {
-      document.body.classList.remove(currentTheme);
-    }
-    currentThemeIndex = (currentThemeIndex + 1) % themes.length;
-    const newTheme = themes[currentThemeIndex];
-    if (newTheme) {
-      document.body.classList.add(newTheme);
-    }
-  }
+// ---------- tampilan ----------
+function render(animate = false) {
+  const { state, lastMove } = game;
+  const flipped = game.playerColor === "b";
+  const checked = inCheck(state.board, state.turn) ? state.turn + "K" : null;
+  boardWrapper.classList.toggle("flipped", flipped);
+  boardEl.innerHTML = "";
 
-  // Temukan fungsi showStartMenu dan ubah menjadi seperti ini:
-  function showStartMenu() {
-    if (aiMoveTimeout) {
-      clearTimeout(aiMoveTimeout);
-      aiMoveTimeout = null;
-    }
-    if (isSoundOn) backsound.pause();
-    gameContainer.classList.add("hidden");
-    gameOverModal.classList.add("hidden");
-    levelSelectionModal.classList.add("hidden");
-    startMenu.classList.remove("hidden");
-    gameMenu.classList.add("hidden");
-    updateColorIndicator();
-
-    // Hapus tombol lanjutkan yang mungkin sudah ada sebelumnya
-    const existingContinueBtn = document.getElementById("continue-game-btn");
-    if (existingContinueBtn) {
-      existingContinueBtn.remove();
-      const description = document.querySelector(".game-mode-description");
-      if (description) description.remove();
-    }
-
-    // Periksa apakah ada game yang tersimpan
-    const savedState = localStorage.getItem(GAME_STATE_KEY);
-    if (savedState) {
-      try {
-        const gameState = JSON.parse(savedState);
-
-        // Hanya tampilkan tombol lanjutkan jika mode permainan sama dengan yang tersimpan
-        const menuButtons = document.querySelector(".menu-buttons");
-        const continueButton = document.createElement("button");
-        continueButton.id = "continue-game-btn";
-        continueButton.innerHTML =
-          '<i class="fa-solid fa-play"></i> Lanjutkan Permainan';
-
-        // Tambahkan deskripsi mode permainan
-        const gameModeDescription = document.createElement("p");
-        gameModeDescription.className = "game-mode-description";
-        gameModeDescription.style.fontSize = "0.9rem";
-        gameModeDescription.style.marginTop = "0.5rem";
-        gameModeDescription.style.opacity = "0.7";
-
-        if (gameState.gameMode === "player") {
-          gameModeDescription.textContent = "Mode: Pemain vs Pemain";
-        } else {
-          gameModeDescription.textContent = `Mode: vs AI (${
-            gameState.aiDifficulty === "easy"
-              ? "Mudah"
-              : gameState.aiDifficulty === "medium"
-              ? "Sedang"
-              : "Sulit"
-          })`;
-        }
-
-        // Sisipkan sebelum tombol pertama
-        menuButtons.insertBefore(continueButton, menuButtons.firstChild);
-        menuButtons.insertBefore(gameModeDescription, menuButtons.firstChild);
-
-        continueButton.addEventListener("click", () => {
-          initGame(gameState.gameMode, false); // Muat game yang tersimpan
-        });
-      } catch (e) {
-        console.error("Error parsing saved game state:", e);
-        localStorage.removeItem(GAME_STATE_KEY);
+  for (let i = 0; i < 64; i++) {
+    const n = flipped ? 63 - i : i;
+    const row = Math.floor(n / 8);
+    const col = n % 8;
+    const square = document.createElement("div");
+    square.className = "square " + ((row + col) % 2 ? "dark" : "light");
+    square.dataset.row = row;
+    square.dataset.col = col;
+    const same = (s) => s && s.row === row && s.col === col;
+    if (same(lastMove?.from)) square.classList.add("last-move-from");
+    if (same(lastMove?.to)) square.classList.add("last-move-to");
+    if (same(selected)) square.classList.add("selected");
+    const code = state.board[row][col];
+    if (code) {
+      const piece = pieceEl(code);
+      if (animate && same(lastMove?.to)) {
+        const sign = flipped ? -1 : 1;
+        piece.style.setProperty("--dx", sign * (lastMove.from.col - col));
+        piece.style.setProperty("--dy", sign * (lastMove.from.row - row));
+        piece.classList.add("slide");
       }
+      square.appendChild(piece);
     }
+    if (code && code === checked) square.classList.add("check");
+    if (targets.some(same)) {
+      const dot = document.createElement("div");
+      dot.className = code ? "legal-move-dot capture" : "legal-move-dot";
+      square.appendChild(dot);
+    }
+    boardEl.appendChild(square);
+  }
+  renderCaptured();
+}
+
+function renderCaptured() {
+  const total = (list) => list.reduce((sum, p) => sum + POINTS[p[1]], 0);
+  const diff = total(game.captured.b) - total(game.captured.w); // >0: putih unggul
+  for (const [id, list, lead] of [
+    ["white-captured", game.captured.b, diff],
+    ["black-captured", game.captured.w, -diff],
+  ]) {
+    const el = $(id);
+    el.innerHTML = `<small>${id === "white-captured" ? "Putih" : "Hitam"}</small>`;
+    list.forEach((p) => el.appendChild(pieceEl(p)));
+    if (lead > 0) el.insertAdjacentHTML("beforeend", `<b>+${lead}</b>`);
+  }
+}
+
+function updateStatus(message) {
+  const bar = $("status-bar");
+  bar.textContent =
+    message ||
+    (isAiTurn() ? "Bot sedang berpikir…" : `Giliran ${colorName(game.state.turn)}`);
+}
+
+function updateColorIndicator() {
+  $("color-indicator-icon").textContent = (playerColor === "w" ? "♔" : "♚") + "︎";
+  $("color-indicator-text").textContent = colorName(playerColor);
+}
+
+function showStartMenu() {
+  clearTimeout(aiTimer);
+  for (const id of ["game-over-modal", "level-selection-modal", "guide-modal", "check-modal", "game-menu"])
+    $(id).classList.add("hidden");
+  gameContainer.classList.add("hidden");
+  startMenu.classList.remove("hidden");
+  updateMusic();
+  updateColorIndicator();
+
+  const saved = loadSaved();
+  $("continue-game-btn").classList.toggle("hidden", !saved);
+  $("continue-description").classList.toggle("hidden", !saved);
+  if (saved)
+    $("continue-description").textContent =
+      saved.mode === "ai" ? `Mode: vs Bot (${LEVELS[saved.level]})` : "Mode: Pemain vs Pemain";
+}
+
+// ---------- alur permainan ----------
+function openGame(data) {
+  clearTimeout(aiTimer);
+  game = data;
+  selected = null;
+  targets = [];
+  for (const id of ["game-over-modal", "level-selection-modal", "check-modal", "game-menu"])
+    $(id).classList.add("hidden");
+  promotionModal.classList.add("hidden");
+  startMenu.classList.add("hidden");
+  gameContainer.classList.remove("hidden");
+  save();
+  render();
+  updateStatus();
+  updateMusic();
+  scheduleAi();
+}
+
+function newGame(mode, level = "medium") {
+  openGame({
+    state: newState(),
+    history: [],
+    captured: { w: [], b: [] },
+    lastMove: null,
+    mode,
+    level,
+    playerColor,
+    over: false,
+  });
+  playSound(sounds.start);
+}
+
+function scheduleAi() {
+  clearTimeout(aiTimer);
+  if (game.over || !isAiTurn()) return;
+  aiTimer = setTimeout(() => {
+    const move = bestMove(game.state, game.level);
+    if (move) commitMove(move.from, move.to);
+  }, AI_DELAY);
+}
+
+function commitMove(from, to, promo = "Q") {
+  const { captured: taken, ...next } = applyMove(game.state, from, to, promo);
+  game.history.push({ state: game.state, captured: game.captured, lastMove: game.lastMove });
+  if (taken)
+    game.captured = { ...game.captured, [taken[0]]: [...game.captured[taken[0]], taken] };
+  const piece = game.state.board[from.row][from.col];
+  const castled = piece[1] === "K" && Math.abs(to.col - from.col) === 2;
+  const promoted = piece[1] === "P" && (to.row === 0 || to.row === 7);
+  game.state = next;
+  game.lastMove = { from, to };
+  selected = null;
+  targets = [];
+
+  const key = positionKey(next);
+  const repeated = game.history.filter((h) => positionKey(h.state) === key).length >= 2;
+  const result = gameResult(next) || (repeated ? "repetition" : null);
+  game.over = Boolean(result);
+  save();
+  render(true);
+  updateStatus();
+  playFx(promoted ? "promote" : taken ? "capture" : castled ? "castle" : "move");
+  if (taken) {
+    burst(boardEl.querySelector(`[data-row="${to.row}"][data-col="${to.col}"]`), 22, 90);
+    buzz(40);
   }
 
-  function updateStatus(message) {
-    statusBar.style.animation = "none";
-    requestAnimationFrame(() => {
-      statusBar.style.animation = "";
-    });
-    statusBar.textContent = message;
+  if (result) endGame(result);
+  else {
+    if (inCheck(next.board, next.turn)) showCheckPopup();
+    scheduleAi();
   }
-  function showCheckPopup() {
-    checkModal.classList.remove("hidden");
-    playSound(sounds.check);
-    setTimeout(() => checkModal.classList.add("hidden"), 1500);
-  }
-  function showGameOverPopup(title, message) {
-    gameOverTitle.textContent = title;
-    gameOverMessage.textContent = message;
-    gameOverModal.classList.remove("hidden");
+}
 
-    // Hapus game state yang tersimpan saat game over
-    clearSavedGame();
-  }
+function showCheckPopup() {
+  clearTimeout(checkTimer);
+  $("check-modal").classList.remove("hidden");
+  playSound(sounds.check);
+  playFx("check");
+  buzz([60, 50, 60]);
+  checkTimer = setTimeout(() => $("check-modal").classList.add("hidden"), 900);
+}
 
-  function updateColorIndicator() {
-    if (playerColor === "w") {
-      colorIndicatorIcon.textContent = "♔";
-      colorIndicatorText.textContent = "Putih";
+function endGame(result) {
+  const winner = game.state.turn === "w" ? "b" : "w";
+  let title = "Hasil Seri!";
+  let message = {
+    stalemate: "Pat (stalemate): tidak ada langkah sah.",
+    material: "Bidak tersisa tidak cukup untuk skakmat.",
+    fifty: "Aturan 50 langkah.",
+    repetition: "Posisi yang sama terulang tiga kali.",
+  }[result];
+  let sound = sounds.draw;
+  let celebrate = false;
+
+  if (result === "checkmate") {
+    const vsAi = game.mode === "ai";
+    const won = !vsAi || winner === game.playerColor;
+    title = vsAi ? (won ? "Selamat!" : "Kamu Kalah") : "Skakmat!";
+    message = `${colorName(winner)} memenangkan permainan.`;
+    sound = won ? sounds.win : sounds.lose;
+    celebrate = won;
+    playSound(sounds.mate);
+  }
+  $("game-over-title").textContent = title;
+  $("game-over-message").textContent = message;
+  updateStatus("Permainan selesai");
+  // beri waktu melihat posisi akhir
+  aiTimer = setTimeout(() => {
+    $("game-over-modal").classList.remove("hidden");
+    document.querySelector(".trophy").classList.toggle("hidden", !celebrate);
+    playSound(sound);
+    if (celebrate) {
+      playFx("win");
+      burst($("game-over-title"), 140, 320);
+    }
+  }, 900);
+}
+
+function askPromotion(from, to) {
+  const choices = document.querySelector(".promotion-choices");
+  choices.innerHTML = "";
+  for (const type of ["Q", "R", "B", "N"]) {
+    const button = document.createElement("button");
+    button.className = "promotion-piece";
+    button.setAttribute("aria-label", "Promosi " + type);
+    button.appendChild(pieceEl(game.state.turn + type));
+    button.onclick = () => {
+      promotionModal.classList.add("hidden");
+      commitMove(from, to, type);
+    };
+    choices.appendChild(button);
+  }
+  promotionModal.classList.remove("hidden");
+}
+
+function handleSquareClick(e) {
+  const square = e.target.closest(".square");
+  if (!square || game.over || isAiTurn()) return;
+  const row = Number(square.dataset.row);
+  const col = Number(square.dataset.col);
+
+  if (selected && targets.some((t) => t.row === row && t.col === col)) {
+    const from = selected;
+    const isPawn = game.state.board[from.row][from.col][1] === "P";
+    if (isPawn && (row === 0 || row === 7)) askPromotion(from, { row, col });
+    else commitMove(from, { row, col });
+    return;
+  }
+  const own = game.state.board[row][col]?.[0] === game.state.turn;
+  const again = selected?.row === row && selected?.col === col;
+  if (own && !again) playFx("select");
+  else if (selected && !again) playFx("invalid");
+  selected = own && !again ? { row, col } : null;
+  targets = selected ? legalMoves(game.state, row, col) : [];
+  render();
+}
+
+function undo() {
+  // vs bot: mundur sampai posisi giliran pemain
+  let index = game.history.length - 1;
+  while (index >= 0 && game.mode === "ai" && game.history[index].state.turn !== game.playerColor)
+    index--;
+  if (game.over || index < 0) {
+    updateStatus("Tidak ada langkah untuk dibatalkan.");
+    return;
+  }
+  const previous = game.history[index];
+  game.history.length = index;
+  openGame({ ...game, ...previous });
+  playFx("undo");
+  updateStatus(`Langkah dibatalkan. Giliran ${colorName(game.state.turn)}.`);
+}
+
+function swapColor() {
+  const playing = !gameContainer.classList.contains("hidden");
+  if (playing && game.history.length && !confirm("Ganti warna akan memulai ulang permainan. Lanjut?"))
+    return;
+  playerColor = playerColor === "w" ? "b" : "w";
+  localStorage.setItem("chess_color", playerColor);
+  updateColorIndicator();
+  if (playing) newGame(game.mode, game.level);
+}
+
+async function shareResult() {
+  // di aplikasi Android: bagikan teks lewat menu share bawaan
+  if (window.AndroidApp) return AndroidApp.share(`Catur Master: ${$("game-over-message").textContent}`);
+  const modal = $("game-over-modal");
+  modal.classList.add("hidden");
+  document.body.classList.add("capturing"); // html2canvas tidak paham 3D & gradasi teks
+  try {
+    const canvas = await html2canvas(boardWrapper, { scale: 2 });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const file = new File([blob], "hasil_catur.png", { type: "image/png" });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ title: "Hasil Permainan Catur", text: $("game-over-message").textContent, files: [file] });
     } else {
-      colorIndicatorIcon.textContent = "♚";
-      colorIndicatorText.textContent = "Hitam";
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }
+  } catch (error) {
+    if (error.name !== "AbortError") alert("Gagal membagikan hasil. Coba lagi.");
+  } finally {
+    document.body.classList.remove("capturing");
+    modal.classList.remove("hidden");
   }
+}
 
-  function renderBoard() {
-    boardElement.innerHTML = "";
-    boardWrapper.classList.toggle("flipped", playerColor === "b");
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const square = document.createElement("div");
-        square.dataset.row = r;
-        square.dataset.col = c;
-        square.classList.add("square", (r + c) % 2 === 0 ? "light" : "dark");
-        if (lastMove.from?.row === r && lastMove.from?.col === c)
-          square.classList.add("last-move-from");
-        if (lastMove.to?.row === r && lastMove.to?.col === c)
-          square.classList.add("last-move-to");
-        const piece = boardState[r][c];
-        if (piece) {
-          const pieceEl = document.createElement("span");
-          pieceEl.classList.add("piece");
-          pieceEl.textContent = pieces[piece];
-          square.appendChild(pieceEl);
-        }
-        if (
-          isKingInCheck(currentPlayer, boardState) &&
-          findKing(currentPlayer, boardState)?.row === r &&
-          findKing(currentPlayer, boardState)?.col === c
-        ) {
-          square.classList.add("check");
-        }
-        boardElement.appendChild(square);
-      }
-    }
-  }
+function applySettings() {
+  document.body.classList.remove(...THEMES.filter(Boolean));
+  if (THEMES[themeIndex]) document.body.classList.add(THEMES[themeIndex]);
+  const label = (id, icon, text) => ($(id).innerHTML = `<svg class="icon"><use href="#i-${icon}"/></svg> ${text}`);
+  label("menu-sound-btn", isSoundOn ? "sound" : "mute", "Suara: " + (isSoundOn ? "Nyala" : "Mati"));
+  label("menu-3d-btn", "cube", "Tampilan: " + (is3d ? "3D" : "2D"));
+  document.body.classList.toggle("three-d", is3d);
+}
 
-  function renderCapturedPieces() {
-    // Logika ini disederhanakan karena papan tidak lagi dibalik secara logika
-    whiteCapturedElement.innerHTML = capturedPieces.b
-      .map((p) => `<span class="piece">${pieces[p]}</span>`)
-      .join("");
-    blackCapturedElement.innerHTML = capturedPieces.w
-      .map((p) => `<span class="piece">${pieces[p]}</span>`)
-      .join("");
-  }
-
-  function removeHighlights() {
-    document
-      .querySelectorAll(".selected,.last-move-from,.last-move-to")
-      .forEach((el) =>
-        el.classList.remove("selected", "last-move-from", "last-move-to")
-      );
-    document.querySelectorAll(".legal-move-dot").forEach((el) => el.remove());
-  }
-  function highlightSquares() {
-    removeHighlights();
-    if (selectedSquare) {
-      getSquareElement(selectedSquare.row, selectedSquare.col).classList.add(
-        "selected"
-      );
-      legalMoves.forEach((move) => {
-        const dot = document.createElement("div");
-        dot.classList.add("legal-move-dot");
-        getSquareElement(move.row, move.col).appendChild(dot);
-      });
-    }
-  }
-
-  // FUNGSI flipBoardState() DIHAPUS DARI SINI
-
-  function getSlidingMoves(row, col, color, board, directions) {
-    const moves = [];
-    directions.forEach(([dr, dc]) => {
-      let r = row + dr,
-        c = col + dc;
-      while (isValid(r, c)) {
-        if (board[r][c]) {
-          if (board[r][c][0] !== color) moves.push({ row: r, col: c });
-          break;
-        }
-        moves.push({ row: r, col: c });
-        r += dr;
-        c += dc;
-      }
-    });
-    return moves;
-  }
-  function getRookMoves(row, col, color, board) {
-    return getSlidingMoves(row, col, color, board, [
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ]);
-  }
-  function getBishopMoves(row, col, color, board) {
-    return getSlidingMoves(row, col, color, board, [
-      [-1, -1],
-      [-1, 1],
-      [1, -1],
-      [1, 1],
-    ]);
-  }
-  function getQueenMoves(row, col, color, board) {
-    return [
-      ...getRookMoves(row, col, color, board),
-      ...getBishopMoves(row, col, color, board),
-    ];
-  }
-  function getKnightMoves(row, col, color, board) {
-    const moves = [];
-    [
-      [-2, -1],
-      [-2, 1],
-      [-1, -2],
-      [-1, 2],
-      [1, -2],
-      [1, 2],
-      [2, -1],
-      [2, 1],
-    ].forEach(([dr, dc]) => {
-      const r = row + dr,
-        c = col + dc;
-      if (isValid(r, c) && (!board[r][c] || board[r][c][0] !== color)) {
-        moves.push({ row: r, col: c });
-      }
-    });
-    return moves;
-  }
-  function getPawnMoves(row, col, color, board) {
-    const moves = [];
-    const direction = color === "w" ? -1 : 1;
-    const startRow = color === "w" ? 6 : 1;
-    if (isValid(row + direction, col) && !board[row + direction][col]) {
-      moves.push({ row: row + direction, col });
-      if (row === startRow && !board[row + 2 * direction][col]) {
-        moves.push({ row: row + 2 * direction, col });
-      }
-    }
-    [col - 1, col + 1].forEach((c) => {
-      if (isValid(row + direction, c)) {
-        if (
-          board[row + direction][c] &&
-          board[row + direction][c][0] !== color
-        ) {
-          moves.push({ row: row + direction, col: c });
-        }
-        if (
-          enPassantTarget &&
-          enPassantTarget.row === row + direction &&
-          enPassantTarget.col === c
-        ) {
-          moves.push({ row: row + direction, col: c });
-        }
-      }
-    });
-    return moves;
-  }
-  function getKingMoves(row, col, color, board) {
-    const moves = [];
-    [
-      [-1, -1],
-      [-1, 0],
-      [-1, 1],
-      [0, -1],
-      [0, 1],
-      [1, -1],
-      [1, 0],
-      [1, 1],
-    ].forEach(([dr, dc]) => {
-      const r = row + dr,
-        c = col + dc;
-      if (isValid(r, c) && (!board[r][c] || board[r][c][0] !== color)) {
-        moves.push({ row: r, col: c });
-      }
-    });
-    if (!isKingInCheck(color, board)) {
-      if (
-        castlingRights[color].k &&
-        !board[row][5] &&
-        !board[row][6] &&
-        !isSquareAttacked(row, 5, color, board) &&
-        !isSquareAttacked(row, 6, color, board)
-      ) {
-        moves.push({ row, col: 6 });
-      }
-      if (
-        castlingRights[color].q &&
-        !board[row][1] &&
-        !board[row][2] &&
-        !board[row][3] &&
-        !isSquareAttacked(row, 2, color, board) &&
-        !isSquareAttacked(row, 3, color, board)
-      ) {
-        moves.push({ row, col: 2 });
-      }
-    }
-    return moves;
-  }
-  function getRawMovesForPiece(row, col, piece, board) {
-    const color = piece[0];
-    switch (piece.substring(1)) {
-      case "P": {
-        const moves = [];
-        const direction = color === "w" ? -1 : 1;
-        if (isValid(row + direction, col - 1))
-          moves.push({ row: row + direction, col: col - 1 });
-        if (isValid(row + direction, col + 1))
-          moves.push({ row: row + direction, col: col + 1 });
-        return moves;
-      }
-      case "K": {
-        const moves = [];
-        [
-          [-1, -1],
-          [-1, 0],
-          [-1, 1],
-          [0, -1],
-          [0, 1],
-          [1, -1],
-          [1, 0],
-          [1, 1],
-        ].forEach(([dr, dc]) => {
-          if (isValid(row + dr, col + dc)) {
-            moves.push({ row: row + dr, col: col + dc });
-          }
-        });
-        return moves;
-      }
-      case "R":
-        return getRookMoves(row, col, color, board);
-      case "N":
-        return getKnightMoves(row, col, color, board);
-      case "B":
-        return getBishopMoves(row, col, color, board);
-      case "Q":
-        return getQueenMoves(row, col, color, board);
-      default:
-        return [];
-    }
-  }
-  function getLegalMovesForPiece(row, col, piece, currentBoard) {
-    let moves = [];
-    const color = piece[0];
-    switch (piece.substring(1)) {
-      case "P":
-        moves = getPawnMoves(row, col, color, currentBoard);
-        break;
-      case "R":
-        moves = getRookMoves(row, col, color, currentBoard);
-        break;
-      case "N":
-        moves = getKnightMoves(row, col, color, currentBoard);
-        break;
-      case "B":
-        moves = getBishopMoves(row, col, color, currentBoard);
-        break;
-      case "Q":
-        moves = getQueenMoves(row, col, color, currentBoard);
-        break;
-      case "K":
-        moves = getKingMoves(row, col, color, currentBoard);
-        break;
-    }
-    return moves.filter((move) => {
-      const tempBoard = simulateMove(currentBoard, {
-        from: { row, col },
-        to: move,
-      });
-      return !isKingInCheck(color, tempBoard);
-    });
-  }
-
-  function isKingInCheck(kingColor, board) {
-    const kingPos = findKing(kingColor, board);
-    return (
-      kingPos && isSquareAttacked(kingPos.row, kingPos.col, kingColor, board)
-    );
-  }
-  function isSquareAttacked(row, col, attackedColor, board) {
-    const opponentColor = attackedColor === "w" ? "b" : "w";
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const piece = board[r][c];
-        if (piece && piece.startsWith(opponentColor)) {
-          if (
-            getRawMovesForPiece(r, c, piece, board).some(
-              (move) => move.row === row && move.col === col
-            )
-          ) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  }
-  function getAllLegalMoves(board, color) {
-    const allMoves = [];
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const piece = board[r][c];
-        if (piece && piece.startsWith(color)) {
-          const moves = getLegalMovesForPiece(r, c, piece, board);
-          moves.forEach((move) => {
-            allMoves.push({ from: { row: r, col: c }, to: move });
-          });
-        }
-      }
-    }
-    return allMoves;
-  }
-  function hasAnyLegalMove(color, board) {
-    return getAllLegalMoves(board, color).length > 0;
-  }
-  function isCheckmate(color, board) {
-    return isKingInCheck(color, board) && !hasAnyLegalMove(color, board);
-  }
-  function isStalemate(color, board) {
-    return !isKingInCheck(color, board) && !hasAnyLegalMove(color, board);
-  }
-  function updateCastlingRights(piece, from) {
-    if (!piece) return;
-    const color = piece[0];
-    if (piece.endsWith("K")) castlingRights[color] = { k: false, q: false };
-    else if (piece.endsWith("R")) {
-      if (from.col === 0 && from.row === (color === "w" ? 7 : 0))
-        castlingRights[color].q = false;
-      if (from.col === 7 && from.row === (color === "w" ? 7 : 0))
-        castlingRights[color].k = false;
-    }
-  }
-  function handlePromotion(row, col) {
-    if (gameMode === "ai" && currentPlayer !== playerColor) {
-      boardState[row][col] = (playerColor === "w" ? "b" : "w") + "Q";
-      finalizeMove();
-      return;
-    }
-    const promotionModal = document.getElementById("promotion-modal");
-    const promotionChoices = document.querySelector(".promotion-choices");
-    promotionChoices.innerHTML = "";
-    ["Q", "R", "B", "N"].forEach((p) => {
-      const choiceEl = document.createElement("span");
-      choiceEl.classList.add("promotion-piece");
-      choiceEl.textContent = pieces[currentPlayer + p];
-      choiceEl.dataset.piece = currentPlayer + p;
-      choiceEl.onclick = () => {
-        boardState[row][col] = choiceEl.dataset.piece;
-        promotionModal.style.display = "none";
-        finalizeMove();
-      };
-      promotionChoices.appendChild(choiceEl);
-    });
-    promotionModal.style.display = "flex";
-  }
-
-  function evaluateBoard(board) {
-    let score = 0;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const piece = board[r][c];
-        if (piece) {
-          const value = pieceValues[piece.substring(1)] || 0;
-          score += piece.startsWith("w") ? value : -value;
-        }
-      }
-    }
-    return score;
-  }
-  function minimax(board, depth, isMaximizingPlayer, alpha, beta) {
-    if (depth === 0) {
-      return evaluateBoard(board);
-    }
-    const color = isMaximizingPlayer ? "w" : "b";
-    const allMoves = getAllLegalMoves(board, color);
-    if (allMoves.length === 0) {
-      return evaluateBoard(board);
-    }
-    if (isMaximizingPlayer) {
-      let maxEval = -Infinity;
-      for (const move of allMoves) {
-        const tempBoard = simulateMove(board, move);
-        const evaluation = minimax(tempBoard, depth - 1, false, alpha, beta);
-        maxEval = Math.max(maxEval, evaluation);
-        alpha = Math.max(alpha, evaluation);
-        if (beta <= alpha) break;
-      }
-      return maxEval;
-    } else {
-      let minEval = Infinity;
-      for (const move of allMoves) {
-        const tempBoard = simulateMove(board, move);
-        const evaluation = minimax(tempBoard, depth - 1, true, alpha, beta);
-        minEval = Math.min(minEval, evaluation);
-        beta = Math.min(beta, evaluation);
-        if (beta <= alpha) break;
-      }
-      return minEval;
-    }
-  }
-  function findBestMove(board, color) {
-    if (aiDifficulty === "easy") {
-      const allMoves = getAllLegalMoves(board, color);
-      return allMoves.length > 0
-        ? allMoves[Math.floor(Math.random() * allMoves.length)]
-        : null;
-    }
-
-    const allMoves = getAllLegalMoves(board, color);
-    if (allMoves.length === 0) return null;
-
-    // Cek dulu apakah ada langkah skakmat
-    for (const move of allMoves) {
-      const tempBoard = simulateMove(board, move);
-      const opponentColor = color === "w" ? "b" : "w";
-      if (isCheckmate(opponentColor, tempBoard)) {
-        return move; // Langsung kembalikan langkah skakmat
-      }
-    }
-
-    let bestScore = color === "w" ? -Infinity : Infinity;
-    let bestMoves = [];
-
-    for (const move of allMoves) {
-      const tempBoard = simulateMove(board, move);
-      let score;
-      const depth = aiDifficulty === "hard" ? 3 : 2;
-      const isMaximizing = color === "b";
-      score = minimax(tempBoard, depth, isMaximizing, -Infinity, Infinity);
-
-      if (color === "w") {
-        if (score > bestScore) {
-          bestScore = score;
-          bestMoves = [move];
-        } else if (score === bestScore) {
-          bestMoves.push(move);
-        }
-      } else {
-        if (score < bestScore) {
-          bestScore = score;
-          bestMoves = [move];
-        } else if (score === bestScore) {
-          bestMoves.push(move);
-        }
-      }
-    }
-
-    return bestMoves.length > 0
-      ? bestMoves[Math.floor(Math.random() * bestMoves.length)]
-      : null;
-  }
-  function makeAIMove() {
-    const aiColor = playerColor === "w" ? "b" : "w";
-    const bestMove = findBestMove(boardState, aiColor);
-    if (bestMove) {
-      // Jika delay di-set 0, langsung eksekusi tanpa setTimeout
-      if (aiMoveDelay <= 0) {
-        movePiece(bestMove.from, bestMove.to);
-      } else {
-        if (aiMoveTimeout) clearTimeout(aiMoveTimeout);
-        aiMoveTimeout = setTimeout(() => {
-          movePiece(bestMove.from, bestMove.to);
-        }, aiMoveDelay);
-      }
-    }
-  }
-
-  function handleSquareClick(e) {
-    if (isGameOver) return;
-
-    const square = e.target.closest(".square");
-    if (!square) return;
-
-    let { row, col } = square.dataset;
-    row = parseInt(row);
-    col = parseInt(col);
-
-    const piece = boardState[row][col];
-
-    // Jika game mode adalah AI dan piece milik AI (berdasarkan playerColor),
-    // hanya blokir jika sedang memilih bidak (bukan saat memindahkan)
-    if (
-      gameMode === "ai" &&
-      piece &&
-      piece[0] !== playerColor &&
-      !selectedSquare
-    ) {
-      return; // Keluar dari fungsi, tidak biarkan pemain memilih bidak AI
-    }
-
-    if (selectedSquare) {
-      const isLegalMove = legalMoves.some(
-        (move) => move.row === row && move.col === col
-      );
-      if (isLegalMove) {
-        movePiece(selectedSquare, { row, col });
-      } else {
-        selectedSquare = null;
-        removeHighlights();
-        // Periksa apakah bidak milik pemain yang sedang giliran
-        if (piece && piece.startsWith(currentPlayer)) {
-          selectPiece(row, col, piece);
-        }
-      }
-    } else if (piece && piece.startsWith(currentPlayer)) {
-      selectPiece(row, col, piece);
-    }
-  }
-  function selectPiece(row, col, piece) {
-    // Tambahkan pengecekan tambahan untuk mode AI
-    if (gameMode === "ai" && piece[0] !== playerColor && !selectedSquare) {
-      return; // Jangan biarkan memilih bidak AI saat tidak ada bidak yang dipilih
-    }
-
-    selectedSquare = { row, col };
-    legalMoves = getLegalMovesForPiece(row, col, piece, boardState);
-    highlightSquares();
-  }
-  function saveState() {
-    moveHistory.push({
-      board: JSON.parse(JSON.stringify(boardState)),
-      player: currentPlayer,
-      castling: JSON.parse(JSON.stringify(castlingRights)),
-      enPassant: enPassantTarget,
-      captured: JSON.parse(JSON.stringify(capturedPieces)),
-      lastMove: JSON.parse(JSON.stringify(lastMove)),
-    });
-  }
-  function undoMove() {
-    if (isGameOver || moveHistory.length <= 1) {
-      updateStatus("Tidak ada langkah untuk dibatalkan.");
-      return;
-    }
-
-    // Hapus timeout AI yang mungkin masih aktif
-    if (aiMoveTimeout) {
-      clearTimeout(aiMoveTimeout);
-      aiMoveTimeout = null;
-    }
-
-    // Selalu kembali ke state dimana giliran pemain manusia
-    let stepsToUndo = 1;
-    if (gameMode === "ai") {
-      // Jika giliran AI sekarang, kita perlu undo 1 langkah (langkah AI)
-      // Jika giliran pemain sekarang, kita perlu undo 2 langkah (langkah pemain + AI)
-      stepsToUndo = currentPlayer !== playerColor ? 1 : 2;
-    }
-
-    // Pastikan kita tidak melebihi panjang history
-    const actualSteps = Math.min(stepsToUndo, moveHistory.length - 1);
-    if (actualSteps <= 0) {
-      updateStatus("Tidak ada langkah untuk dibatalkan.");
-      return;
-    }
-
-    let lastState;
-    for (let i = 0; i < actualSteps; i++) {
-      lastState = moveHistory.pop();
-    }
-
-    // Kembalikan ke state sebelumnya
-    boardState = lastState.board;
-    currentPlayer = lastState.player;
-    castlingRights = lastState.castling;
-    enPassantTarget = lastState.enPassant;
-    capturedPieces = lastState.captured;
-    lastMove = lastState.lastMove;
-
-    isGameOver = false;
-    selectedSquare = null;
-    legalMoves = [];
-
-    removeHighlights();
-    renderBoard();
-    renderCapturedPieces();
-
-    // Dalam mode AI, pastikan currentPlayer adalah playerColor setelah undo
-    if (gameMode === "ai") {
-      currentPlayer = playerColor;
-    }
-
-    updateStatus(
-      `Langkah dibatalkan. Giliran ${
-        currentPlayer === "w" ? "Putih" : "Hitam"
-      }.`
-    );
-
-    // Tidak perlu memanggil makeAIMove() di sini karena giliran harus kembali ke pemain
-  }
-  function finalizeMove() {
-    currentPlayer = currentPlayer === "w" ? "b" : "w";
-    selectedSquare = null;
-    legalMoves = [];
-    removeHighlights();
-    renderBoard();
-    renderCapturedPieces();
-    saveGameState();
-
-    const opponentColor = currentPlayer;
-    if (isCheckmate(opponentColor, boardState)) {
-      isGameOver = true;
-      const winnerIsPlayer = gameMode === "ai" && opponentColor !== playerColor;
-      if (winnerIsPlayer) {
-        showGameOverPopup("Selamat!", "Anda memenangkan permainan.");
-        playSound(sounds.win);
-      } else {
-        const winnerText = opponentColor === "w" ? "Hitam" : "Putih";
-        showGameOverPopup("Skakmat!", `${winnerText} memenangkan permainan.`);
-        playSound(sounds.lose);
-      }
-    } else if (isStalemate(opponentColor, boardState)) {
-      isGameOver = true;
-      showGameOverPopup(
-        "Hasil Seri!",
-        "Permainan berakhir dengan stalemate (Pat)."
-      );
-      playSound(sounds.draw);
-    } else if (isKingInCheck(opponentColor, boardState)) {
-      updateStatus(`${opponentColor === "w" ? "Putih" : "Hitam"} Jalan`);
-      showCheckPopup();
-    } else {
-      updateStatus(`${opponentColor === "w" ? "Putih" : "Hitam"} Jalan`);
-    }
-
-    const aiColor = playerColor === "w" ? "b" : "w";
-    if (!isGameOver && gameMode === "ai" && currentPlayer === aiColor) {
-      // Nonaktifkan interaksi papan saat giliran AI
-      boardElement.style.pointerEvents = "none";
-      aiMoveTimeout = setTimeout(() => {
-        makeAIMove();
-        // Aktifkan kembali interaksi papan setelah AI selesai bergerak
-        boardElement.style.pointerEvents = "auto";
-      }, 500);
-    }
-  }
-  function initGame(mode, isNewGame = true) {
-    if (aiMoveTimeout) {
-      clearTimeout(aiMoveTimeout);
-      aiMoveTimeout = null;
-    }
-    boardElement.style.pointerEvents = "auto";
-    // Jika bukan game baru, coba muat dari penyimpanan
-    if (!isNewGame && loadGameState()) {
-      gameMode = mode;
-      renderBoard();
-      renderCapturedPieces();
-      startMenu.classList.add("hidden");
-      gameContainer.classList.remove("hidden");
-      levelSelectionModal.classList.add("hidden");
-      gameOverModal.classList.add("hidden");
-
-      if (isSoundOn) {
-        backsound.currentTime = 0;
-        backsound.play().catch((e) => {});
-      }
-
-      updateStatus(`${currentPlayer === "w" ? "Putih" : "Hitam"} Jalan`);
-      if (gameMode === "ai" && currentPlayer !== playerColor) {
-        aiMoveTimeout = setTimeout(makeAIMove, 1000);
-      }
-      return;
-    }
-
-    // Jika game baru atau tidak ada yang tersimpan
-    gameMode = mode;
-    boardState = [
-      ["bR", "bN", "bB", "bQ", "bK", "bB", "bN", "bR"],
-      ["bP", "bP", "bP", "bP", "bP", "bP", "bP", "bP"],
-      [null, null, null, null, null, null, null, null],
-      [null, null, null, null, null, null, null, null],
-      [null, null, null, null, null, null, null, null],
-      [null, null, null, null, null, null, null, null],
-      ["wP", "wP", "wP", "wP", "wP", "wP", "wP", "wP"],
-      ["wR", "wN", "wB", "wQ", "wK", "wB", "wN", "wR"],
-    ];
-    currentPlayer = "w";
-    if (gameMode === "ai" && playerColor === "b") {
-      currentPlayer = "w";
-    }
-
-    isGameOver = false;
-    selectedSquare = null;
-    legalMoves = [];
-    moveHistory = [];
-    enPassantTarget = null;
-    lastMove = { from: null, to: null };
-    castlingRights = { w: { k: true, q: true }, b: { k: true, q: true } };
-    capturedPieces = { w: [], b: [] };
-
-    // Simpan state awal ke history
-    saveState();
-    swapColorBtn.disabled = false;
-    renderBoard();
-    renderCapturedPieces();
-    startMenu.classList.add("hidden");
-    gameContainer.classList.remove("hidden");
-
-    levelSelectionModal.classList.add("hidden");
-    gameOverModal.classList.add("hidden");
-
-    // Putar backsound jika suara aktif
-    if (isSoundOn) {
-      backsound.currentTime = 0;
-      backsound.play().catch((e) => {});
-    }
-
-    updateStatus(`${currentPlayer === "w" ? "Putih" : "Hitam"} Jalan`);
-    if (gameMode === "ai" && currentPlayer !== playerColor) {
-      aiMoveTimeout = setTimeout(makeAIMove, 1000);
-    }
-  }
-  function movePiece(from, to) {
-    saveState();
-    const pieceToMove = boardState[from.row][from.col];
-    if (!pieceToMove) return;
-    const capturedPiece = boardState[to.row][to.col];
-    if (capturedPiece) capturedPieces[capturedPiece[0]].push(capturedPiece);
-    if (
-      pieceToMove.endsWith("P") &&
-      to.row === enPassantTarget?.row &&
-      to.col === enPassantTarget.col
-    ) {
-      const capturedPawnRow = currentPlayer === "w" ? to.row + 1 : to.row - 1;
-      const enPassantCapturedPiece = boardState[capturedPawnRow][to.col];
-      if (enPassantCapturedPiece)
-        capturedPieces[enPassantCapturedPiece[0]].push(enPassantCapturedPiece);
-      boardState[capturedPawnRow][to.col] = null;
-    }
-    enPassantTarget = null;
-    if (pieceToMove.endsWith("P") && Math.abs(from.row - to.row) === 2) {
-      enPassantTarget = { row: (from.row + to.row) / 2, col: from.col };
-    }
-    if (pieceToMove.endsWith("K") && Math.abs(from.col - to.col) === 2) {
-      const rookCol = to.col > from.col ? 7 : 0;
-      const newRookCol = to.col > from.col ? 5 : 3;
-      boardState[from.row][newRookCol] = boardState[from.row][rookCol];
-      boardState[from.row][rookCol] = null;
-    }
-    boardState[to.row][to.col] = pieceToMove;
-    boardState[from.row][from.col] = null;
-    updateCastlingRights(pieceToMove, from);
-    lastMove = { from, to };
-    playSound(sounds.move);
-    if (pieceToMove.endsWith("P") && (to.row === 0 || to.row === 7)) {
-      renderBoard();
-      handlePromotion(to.row, to.col);
-      return;
-    }
-    finalizeMove();
-  }
-
-  // =======================================================
-  //  3. PENDAFTARAN EVENT LISTENERS
-  // =======================================================
-
-  document.addEventListener(
-    "click",
-    () => {
-      if (!hasUserInteracted) {
-        hasUserInteracted = true;
-        // Coba putar backsound jika diperlukan
-        if (isSoundOn && !gameContainer.classList.contains("hidden")) {
-          backsound.currentTime = 0;
-          backsound.play().catch((e) => {});
-        }
-      }
-    },
-    { once: true }
-  );
-  playVsPlayerBtn.addEventListener("click", () => initGame("player"));
-  showAiLevelsBtn.addEventListener("click", () =>
-    levelSelectionModal.classList.remove("hidden")
-  );
-
-  closeModalButtons.forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      const modalId = e.target.dataset.modalId;
-      if (modalId) {
-        document.getElementById(modalId).classList.add("hidden");
-      } else {
-        // Fallback jika tidak ada modalId
-        levelSelectionModal.classList.add("hidden");
-      }
-    });
-  });
-
-  // Modifikasi event listener untuk tombol level AI
-  aiLevelButtons.forEach((button) => {
-    button.addEventListener("click", (e) => {
-      aiDifficulty = e.target.dataset.level;
-      switch (aiDifficulty) {
-        case "easy":
-          aiMoveDelay = 2000;
-          break;
-        case "medium":
-          aiMoveDelay = 2000;
-          break;
-        case "hard":
-          aiMoveDelay = 2000;
-          break;
-        default:
-          aiMoveDelay = 2000;
-      }
-      levelSelectionModal.classList.add("hidden");
-
-      // Putar backsound jika suara aktif
-      if (isSoundOn) {
-        backsound.currentTime = 0;
-        backsound.play().catch((e) => {});
-      }
-
-      initGame("ai");
-    });
-  });
-  playAgainBtn.addEventListener("click", () => {
-    clearSavedGame(); // Hapus game yang tersimpan
-    initGame(gameMode, true); // Mulai game baru
-  });
-  mainMenuBtn.addEventListener("click", () => {
-    // Hapus timeout AI jika ada
-    if (aiMoveTimeout) {
-      clearTimeout(aiMoveTimeout);
-      aiMoveTimeout = null;
-    }
-
-    // Hapus game state yang tersimpan
-    clearSavedGame();
-
-    // Tampilkan menu awal
-    showStartMenu();
-  });
-
-  undoBtn.addEventListener("click", undoMove);
-  themeBtn.addEventListener("click", toggleTheme);
-
-  menuToggleBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    gameMenu.classList.toggle("hidden");
-  });
-
-  menuHomeBtn.addEventListener("click", showStartMenu);
-
-  menuResetBtn.addEventListener("click", () => {
-    clearSavedGame(); // Hapus game yang tersimpan
-    initGame(gameMode, true); // Mulai game baru
-    gameMenu.classList.add("hidden");
-  });
-
-  menuSoundBtn.addEventListener("click", () => {
-    isSoundOn = !isSoundOn;
-    if (isSoundOn) {
-      menuSoundBtn.innerHTML =
-        '<i class="fa-solid fa-volume-high"></i> Suara: Nyala';
-      if (!gameContainer.classList.contains("hidden")) {
-        backsound.play().catch((e) => {});
-      }
-    } else {
-      menuSoundBtn.innerHTML =
-        '<i class="fa-solid fa-volume-xmark"></i> Suara: Mati';
-      backsound.pause();
-    }
-  });
-
-  swapColorBtn.addEventListener("click", () => {
-    playerColor = playerColor === "w" ? "b" : "w";
-    updateColorIndicator();
-
-    if (!gameContainer.classList.contains("hidden")) {
-      initGame(gameMode);
-    }
-  });
-  boardElement.addEventListener("click", handleSquareClick);
-
-  document.addEventListener("click", (e) => {
-    if (
-      !gameMenu.classList.contains("hidden") &&
-      !gameMenu.contains(e.target) &&
-      e.target !== menuToggleBtn
-    ) {
-      gameMenu.classList.add("hidden");
-    }
-  });
-
-  // =======================================================
-  //  4. MEMULAI APLIKASI
-  // =======================================================
-  setRandomBackground();
-  showStartMenu();
+// ---------- event ----------
+$("play-vs-player-btn").onclick = () => newGame("player");
+$("show-ai-levels-btn").onclick = () => $("level-selection-modal").classList.remove("hidden");
+document.querySelectorAll(".ai-level-btn").forEach((button) => {
+  button.onclick = () => newGame("ai", button.dataset.level);
 });
+document.querySelectorAll(".close-modal-btn").forEach((button) => {
+  button.onclick = () => button.closest(".modal-overlay").classList.add("hidden");
+});
+$("guide-btn").onclick = $("menu-guide-btn").onclick = () => {
+  gameMenu.classList.add("hidden");
+  $("guide-modal").classList.remove("hidden");
+};
+$("menu-3d-btn").onclick = () => {
+  is3d = !is3d;
+  localStorage.setItem("chess_3d", is3d ? "on" : "off");
+  applySettings();
+};
+document.addEventListener("click", (e) => {
+  if (e.target.closest("button")) playFx("click");
+}, true);
+$("continue-game-btn").onclick = () => openGame(loadSaved());
+$("color-indicator").onclick = swapColor;
+$("swap-color-btn").onclick = swapColor;
+$("undo-btn").onclick = undo;
+$("theme-btn").onclick = () => {
+  themeIndex = (themeIndex + 1) % THEMES.length;
+  localStorage.setItem("chess_theme", themeIndex);
+  applySettings();
+};
+$("menu-toggle-btn").onclick = () => gameMenu.classList.toggle("hidden");
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".menu-container")) gameMenu.classList.add("hidden");
+});
+$("menu-home-btn").onclick = showStartMenu;
+$("menu-reset-btn").onclick = () => newGame(game.mode, game.level);
+$("menu-sound-btn").onclick = () => {
+  isSoundOn = !isSoundOn;
+  localStorage.setItem("chess_sound", isSoundOn ? "on" : "off");
+  applySettings();
+  updateMusic();
+};
+$("play-again-btn").onclick = () => newGame(game.mode, game.level);
+$("main-menu-btn").onclick = showStartMenu;
+$("share-btn").onclick = shareResult;
+promotionModal.onclick = (e) => {
+  if (e.target === promotionModal) promotionModal.classList.add("hidden"); // batal promosi
+};
+boardEl.onclick = handleSquareClick;
+
+// ---------- aplikasi ----------
+document.addEventListener("visibilitychange", updateMusic);
+
+// tombol kembali Android; false = keluar aplikasi
+function onBack() {
+  const open = ["promotion-modal", "guide-modal", "level-selection-modal"].find((id) => !$(id).classList.contains("hidden"));
+  if (open) $(open).classList.add("hidden");
+  else if (!gameContainer.classList.contains("hidden")) showStartMenu();
+  else return false;
+  return true;
+}
+
+// ---------- PWA ----------
+let installPrompt = null;
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $("install-btn").classList.remove("hidden");
+});
+addEventListener("appinstalled", () => $("install-btn").classList.add("hidden"));
+$("install-btn").onclick = async () => {
+  await installPrompt?.prompt();
+  installPrompt = null;
+  $("install-btn").classList.add("hidden");
+};
+if ("serviceWorker" in navigator && location.protocol !== "file:")
+  navigator.serviceWorker.register("sw.js");
+
+// bidak melayang di latar belakang
+for (let i = 0; i < 16; i++) {
+  const ghost = document.createElement("span");
+  ghost.textContent = Object.values(GLYPH)[i % 6] + "\uFE0E";
+  ghost.style.cssText = `left:${Math.random() * 95}%;font-size:${1.5 + Math.random() * 3.5}rem;` +
+    `animation-duration:${14 + Math.random() * 18}s;animation-delay:-${Math.random() * 30}s`;
+  $("scene").appendChild(ghost);
+}
+applySettings();
+showStartMenu();

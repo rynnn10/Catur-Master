@@ -1,0 +1,5 @@
+android/build/
+*.apk
+*.apk.idsig
+android/catur.keystore
+rilis/

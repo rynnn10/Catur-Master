@@ -1,0 +1,17 @@
+## 2.1 (2026-12-05)
+• Bagikan aplikasi ke media sosial (file APK bernama CaturMaster, atau tautan unduhan)
+• Popup riwayat pembaruan
+• Update otomatis lewat internet, tanpa kabel USB
+
+## 2.0 (2026-12-05)
+• Ditulis ulang menjadi aplikasi Android native
+• Bidak dan papan 3D sungguhan, kamera bisa diputar dan di-zoom
+• Animasi lompat, serpihan, dan konfeti
+
+## 1.1 (2026-12-05)
+• Tampilan miring 3D, ikon dan latar baru, efek suara
+• Panduan Cara Bermain
+
+## 1.0 (2026-12-04)
+• Versi Android pertama
+• Perbaikan bug aturan catur (rokade, en passant, undo)

@@ -4,28 +4,51 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Catur Master: Duel Otak</title>
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
-    />
-    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <link rel="stylesheet" href="style.css" />
-    <link rel="shortcut icon" href="assets/icon.png" type="image/x-icon" />
+    <link rel="icon" href="assets/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="assets/icon-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#1e1b4b" />
   </head>
   <body>
+    <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500s0-2.500 1.500-2.500h2.500c2 0 3.500-1.500 3.500-4C21 7 17 3 12 3Z"/><path d="M7.500 12h.01M9.500 7.500h.01M14.500 7.500h.01"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 9.500V21h5v-6h4v6h5V9.500"/></symbol>
+      <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.500-5.800L20 8.500"/><path d="M20 3v5.500h-5.500"/></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M16.500 8.500a5 5 0 0 1 0 7M19.500 6a9 9 0 0 1 0 12"/></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/><path d="m17 9 5 6M22 9l-5 6"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.600 10.600 6.800-4.200M8.600 13.400l6.800 4.200"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.500a4 4 0 0 1 0 7M18 14.500a7 7 0 0 1 4 6.500"/></symbol>
+      <symbol id="i-robot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13v1M15 13v1M9 17h6M1.500 13v3M22.500 13v3"/><circle cx="12" cy="3" r="1"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-2-2-5-2.500-9-2v15c4-.5 7 0 9 2 2-2 5-2.500 9-2V4c-4-.5-7 0-9 2Zm0 0v15"/></symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.500v9L12 21l-8-4.500v-9Zm-8 4.500 8 4.500 8-4.500M12 12v9"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 21h8M9.500 18h5v3h-5Z"/></symbol>
+    </svg>
+    <div id="scene" aria-hidden="true"></div>
     <div class="start-menu" id="start-menu">
       <div class="start-menu-content">
-        <h1>CATUR <br />M <i class="fa-solid fa-chess-knight"></i>S T E R</h1>
+        <h1>CATUR <br />M <span class="knight">♞&#xFE0E;</span>S T E R</h1>
         <p>Uji strategimu di papan 64 kotak.</p>
-        <p class="color-indicator" id="color-indicator">
-          Anda bermain sebagai:
+        <button type="button" class="color-indicator" id="color-indicator" title="Klik untuk ganti warna">
+          Bermain sebagai:
           <span id="color-indicator-icon">♔</span>
           <span id="color-indicator-text">Putih</span>
-        </p>
+          <svg class="icon"><use href="#i-swap"/></svg>
+        </button>
         <div class="menu-separator"></div>
         <div class="menu-buttons">
-          <button id="play-vs-player-btn">Pemain vs Pemain</button>
-          <button id="show-ai-levels-btn">Lawan AI (Bot)</button>
+          <button id="continue-game-btn" class="hidden"><svg class="icon"><use href="#i-play"/></svg> Lanjutkan Permainan</button>
+          <p id="continue-description" class="game-mode-description hidden"></p>
+          <button id="play-vs-player-btn"><svg class="icon"><use href="#i-users"/></svg> Pemain vs Pemain</button>
+          <button id="show-ai-levels-btn"><svg class="icon"><use href="#i-robot"/></svg> Lawan AI (Bot)</button>
+          <button id="guide-btn"><svg class="icon"><use href="#i-book"/></svg> Cara Bermain</button>
+          <button id="install-btn" class="hidden"><svg class="icon"><use href="#i-download"/></svg> Install Aplikasi</button>
         </div>
       </div>
     </div>
@@ -47,28 +70,28 @@
       </div>
       <div class="controls">
         <button id="swap-color-btn" title="Pilih Warna Awal">
-          <i class="fa-solid fa-repeat"></i>
+          <svg class="icon"><use href="#i-swap"/></svg>
         </button>
         <button id="undo-btn" title="Undo Langkah">
-          <i class="fa-solid fa-rotate-left"></i>
+          <svg class="icon"><use href="#i-undo"/></svg>
         </button>
         <button id="theme-btn" title="Ganti Tema">
-          <i class="fa-solid fa-palette"></i>
+          <svg class="icon"><use href="#i-palette"/></svg>
         </button>
         <div class="menu-container">
           <button id="menu-toggle-btn" title="Menu">
-            <i class="fa-solid fa-bars"></i>
+            <svg class="icon"><use href="#i-menu"/></svg>
           </button>
           <div id="game-menu" class="hidden">
             <button id="menu-home-btn">
-              <i class="fa-solid fa-house"></i> Menu Utama
+              <svg class="icon"><use href="#i-home"/></svg> Menu Utama
             </button>
             <button id="menu-reset-btn">
-              <i class="fa-solid fa-arrow-rotate-right"></i> Mulai Ulang
+              <svg class="icon"><use href="#i-restart"/></svg> Mulai Ulang
             </button>
-            <button id="menu-sound-btn">
-              <i class="fa-solid fa-volume-high"></i> Suara: Nyala
-            </button>
+            <button id="menu-sound-btn"><svg class="icon"><use href="#i-sound"/></svg> Suara: Nyala</button>
+            <button id="menu-3d-btn"><svg class="icon"><use href="#i-cube"/></svg> Tampilan: 3D</button>
+            <button id="menu-guide-btn"><svg class="icon"><use href="#i-book"/></svg> Cara Bermain</button>
           </div>
         </div>
       </div>
@@ -84,7 +107,7 @@
         <div class="modal-buttons-vertical">
           <button class="ai-level-btn" data-level="easy">Mudah</button>
           <button class="ai-level-btn" data-level="medium">Sedang</button>
-          <button class="ai-level-btn" data-level="hard">Sulit (Lambat)</button>
+          <button class="ai-level-btn" data-level="hard">Sulit</button>
         </div>
         <button class="close-modal-btn" data-modal-id="level-selection-modal">
           Tutup
@@ -98,22 +121,68 @@
 
     <div class="modal-overlay hidden" id="game-over-modal">
       <div class="modal-content">
+        <svg class="trophy"><use href="#i-trophy"/></svg>
         <h2 id="game-over-title"></h2>
         <p id="game-over-message"></p>
         <div class="modal-buttons">
           <button id="play-again-btn">Main Lagi</button>
           <button id="share-btn">
-            <i class="fa-solid fa-share"></i> Bagikan
+            <svg class="icon"><use href="#i-share"/></svg> Bagikan
           </button>
           <button id="main-menu-btn">Menu Utama</button>
         </div>
       </div>
     </div>
 
-    <div class="promotion-modal" id="promotion-modal">
+    <div class="modal-overlay hidden" id="guide-modal">
+      <div class="modal-content guide">
+        <h2><svg class="icon"><use href="#i-book"/></svg> Cara Bermain</h2>
+        <details open>
+          <summary>Tujuan &amp; kontrol</summary>
+          <p>Putih jalan dulu. Menangkan permainan dengan <b>skakmat</b>: raja lawan diserang dan tidak bisa lolos.</p>
+          <p>Ketuk bidakmu, lalu ketuk titik hijau untuk jalan. Lingkaran merah berarti bidak lawan bisa dimakan. Ketuk bidak itu lagi untuk batal.</p>
+        </details>
+        <details>
+          <summary>Gerak bidak</summary>
+          <ul>
+            <li><span class="piece white">♚&#xFE0E;</span><div><b>Raja</b>1 kotak ke segala arah.</div></li>
+            <li><span class="piece white">♛&#xFE0E;</span><div><b>Menteri (9 poin)</b>Lurus dan diagonal, sejauh apa pun.</div></li>
+            <li><span class="piece white">♜&#xFE0E;</span><div><b>Benteng (5 poin)</b>Lurus: maju, mundur, samping.</div></li>
+            <li><span class="piece white">♝&#xFE0E;</span><div><b>Gajah (3 poin)</b>Diagonal saja.</div></li>
+            <li><span class="piece white">♞&#xFE0E;</span><div><b>Kuda (3 poin)</b>Bentuk huruf L, bisa melompati bidak.</div></li>
+            <li><span class="piece white">♟&#xFE0E;</span><div><b>Pion (1 poin)</b>Maju 1 kotak (2 dari posisi awal), makan menyerong.</div></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Aturan khusus</summary>
+          <p><b>Rokade:</b> ketuk raja, geser 2 kotak ke arah benteng. Syarat: raja dan benteng belum pernah jalan, jalurnya kosong, raja tidak sedang atau melewati skak.</p>
+          <p><b>En passant:</b> pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.</p>
+          <p><b>Promosi:</b> pion yang sampai ujung berubah menjadi Menteri, Benteng, Gajah, atau Kuda.</p>
+          <p><b>Seri:</b> pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah tanpa makan dan tanpa gerak pion.</p>
+        </details>
+        <details>
+          <summary>Tombol di permainan</summary>
+          <ul class="buttons-help">
+            <li><svg class="icon"><use href="#i-swap"/></svg><div>Ganti warna (mulai ulang).</div></li>
+            <li><svg class="icon"><use href="#i-undo"/></svg><div>Batalkan langkah.</div></li>
+            <li><svg class="icon"><use href="#i-palette"/></svg><div>Ganti tema dan latar.</div></li>
+            <li><svg class="icon"><use href="#i-menu"/></svg><div>Menu: beranda, ulang, suara, tampilan 3D/2D, panduan.</div></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Tips menang</summary>
+          <p>Kuasai kotak tengah. Keluarkan kuda dan gajah lebih awal. Amankan raja dengan rokade. Sebelum jalan, cek apa yang diancam lawan.</p>
+        </details>
+        <button class="close-modal-btn">Tutup</button>
+      </div>
+    </div>
+
+    <div class="promotion-modal hidden" id="promotion-modal">
       <div class="promotion-choices"></div>
     </div>
 
+    <script src="rules.js"></script>
+    <script src="sfx.js"></script>
     <script src="script.js"></script>
     <footer class="copyright-footer">&copy;Copyright Riyan 2025</footer>
   </body>
