@@ -40,4 +40,5 @@ jobs:
           V=$(cat android/build/versi.txt)
           if gh release view "v$V" > /dev/null 2>&1; then echo "v$V sudah ada"; exit 0; fi
           cp CaturMaster.apk "CaturMaster-v$V.apk"
-          gh release create "v$V" "CaturMaster-v$V.apk" android/build/catatan.txt --title "Catur Master $V" --notes-file android/build/catatan.txt --target "$GITHUB_SHA" --latest
+          # CaturMaster.apk (nama tetap) dipakai kode QR: .../releases/latest/download/CaturMaster.apk
+          gh release create "v$V" "CaturMaster-v$V.apk" CaturMaster.apk android/build/catatan.txt --title "Catur Master $V" --notes-file android/build/catatan.txt --target "$GITHUB_SHA" --latest
