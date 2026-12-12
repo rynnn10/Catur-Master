@@ -105,17 +105,25 @@ func set_pref(key: String, value) -> void:
 
 
 func _load_prefs() -> void:
-	if config.load(config_path) != OK:
+	config.load(config_path)
+	if not config.has_section_key("catur", "diimpor"):
 		_import_java_prefs()
 
 
 # Pindahkan simpanan aplikasi versi lama (SharedPreferences) supaya skor dan permainan tidak hilang.
 func _import_java_prefs() -> void:
-	if OS.get_name() != "Android":
+	if not Engine.has_singleton("AndroidRuntime"):
 		return
-	var path := OS.get_user_data_dir().get_base_dir().path_join("shared_prefs/catur.xml")
+	# FileAccess Godot hanya boleh membaca files/, jadi berkasnya disalin dulu lewat Java.
+	var JFile = JavaClassWrapper.wrap("java.io.File")
+	var source = JFile.File(OS.get_user_data_dir().get_base_dir().path_join("shared_prefs/catur.xml"))
+	if not source.exists():
+		return
+	var out = JavaClassWrapper.wrap("java.io.FileOutputStream").FileOutputStream(JFile.File(ProjectSettings.globalize_path("user://lama.xml")))
+	JavaClassWrapper.wrap("java.nio.file.Files").copy(source.toPath(), out)
+	out.close()
 	var xml := XMLParser.new()
-	if not FileAccess.file_exists(path) or xml.open(path) != OK:
+	if xml.open("user://lama.xml") != OK:
 		return
 	while xml.read() == OK:
 		if xml.get_node_type() != XMLParser.NODE_ELEMENT or not xml.has_attribute("name"):
@@ -131,8 +139,9 @@ func _import_java_prefs() -> void:
 				if not xml.is_empty() and xml.read() == OK and xml.get_node_type() == XMLParser.NODE_TEXT:
 					text = xml.get_node_data().xml_unescape()
 				config.set_value("catur", key, text)
-	config.save(config_path)
-	print("simpanan versi lama dipindahkan: %d nilai" % (config.get_section_keys("catur").size() if config.has_section("catur") else 0))
+	DirAccess.remove_absolute("user://lama.xml")
+	set_pref("diimpor", true)
+	print("simpanan versi lama dipindahkan: %d nilai" % config.get_section_keys("catur").size())
 
 
 func player_id() -> String:

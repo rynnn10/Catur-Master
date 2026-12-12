@@ -23,6 +23,7 @@ Port aplikasi ke Godot 4.7 supaya bisa dijalankan dan di-debug di laptop tanpa H
 
 - Pertama kali setelah clone: `sh godot/bangun.sh siapkan`. Main: `godot/MAIN.bat` (editor: `MAIN.bat -e`).
 - Coba mabar: `godot/SIMULASI-HP.bat` (dua "HP" di laptop, server asli).
+- Uji di HP: `sh godot/bangun.sh && adb install -r godot/build/CaturMaster.apk` (nomor versi sama dengan versi Java; `rilis.ps1` menimpanya lagi dengan versi Java).
 - Tes: `sh godot/bangun.sh` (aturan + APK), `godot --headless --path godot res://alat/uji.tscn` (alur + mabar, butuh internet).
 - Tangkapan layar: `godot --path godot res://alat/foto.tscn -- <folder>`.
 
