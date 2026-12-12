@@ -53,8 +53,15 @@ var threads: Array = []
 
 
 func _ready() -> void:
-	DisplayServer.window_set_title("Catur Master")
+	var seat := "" # "hp=1" dari SIMULASI-HP.bat: simpanan dan pemain terpisah
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("hp="):
+			seat = arg.substr(3)
+			config_path = "user://catur-hp%s.cfg" % seat
+	DisplayServer.window_set_title("Catur Master" + (" - HP " + seat if seat else ""))
 	_load_prefs()
+	if seat and pref("nama", "") == "":
+		set_pref("nama", "HP " + seat)
 	UI.english = pref("english", false)
 	sound = Sfx.new()
 	add_child(sound)
@@ -125,6 +132,7 @@ func _import_java_prefs() -> void:
 					text = xml.get_node_data().xml_unescape()
 				config.set_value("catur", key, text)
 	config.save(config_path)
+	print("simpanan versi lama dipindahkan: %d nilai" % (config.get_section_keys("catur").size() if config.has_section("catur") else 0))
 
 
 func player_id() -> String:

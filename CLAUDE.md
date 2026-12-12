@@ -22,6 +22,7 @@ Hati-hati:
 Port aplikasi ke Godot 4.7 supaya bisa dijalankan dan di-debug di laptop tanpa HP. **Belum dirilis**: yang sampai ke pengguna masih `android/`. Perubahan fitur perlu diterapkan di keduanya sampai pemilik memindahkan rilis.
 
 - Pertama kali setelah clone: `sh godot/bangun.sh siapkan`. Main: `godot/MAIN.bat` (editor: `MAIN.bat -e`).
+- Coba mabar: `godot/SIMULASI-HP.bat` (dua "HP" di laptop, server asli).
 - Tes: `sh godot/bangun.sh` (aturan + APK), `godot --headless --path godot res://alat/uji.tscn` (alur + mabar, butuh internet).
 - Tangkapan layar: `godot --path godot res://alat/foto.tscn -- <folder>`.
 
