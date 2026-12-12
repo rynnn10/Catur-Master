@@ -1,0 +1,5 @@
+.godot/
+# disalin dari akar proyek oleh bangun.sh (satu sumber; pola *.mp3 di build-apk.sh juga tidak ikut terpicu)
+audio/
+build/
+export_presets.cfg.asli

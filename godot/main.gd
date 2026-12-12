@@ -1,0 +1,1025 @@
+extends Node
+# Alur permainan dan layar. Aturan ada di chess.gd, papan 3D di board.gd.
+
+const REPETITION := 5
+const PVP := 0
+const CPU := 1
+const ONLINE := 2
+const Board := preload("res://board.gd")
+const Sfx := preload("res://sfx.gd")
+const Online := preload("res://online.gd")
+const Update := preload("res://update.gd")
+const PAGE := Update.PAGE
+
+var config := ConfigFile.new()
+var config_path := "user://catur.cfg"
+var sound: Node
+var online: Node
+var updater: Node
+var board: Node3D
+var layer := CanvasLayer.new()
+var root: Control
+var menu: Control
+var hud: Control
+var popup: GamePopup
+var continue_tile: Control
+var tiles: Array = []
+var status_panel: PanelContainer
+var status: Label
+var status_badge: Control
+var captured: Widgets.Captured
+var undo_button: Button
+var check_text: PanelContainer
+var hint_panel: PanelContainer
+var hint_label: Label
+var hint_tween: Tween
+
+# keadaan permainan: cukup daftar langkah, posisi dibangun ulang darinya
+var moves: Array = []
+var states: Array = []
+var legal: Array = []
+var over := false
+var playing := false
+var mode := PVP
+var level := 2
+var player := 1
+var selected := -1
+var generation := 0
+var camera_step := 0
+var online_color := 1
+var opponent := ""
+var last_back := -10000
+var threads: Array = []
+
+
+func _ready() -> void:
+	DisplayServer.window_set_title("Catur Master")
+	_load_prefs()
+	UI.english = pref("english", false)
+	sound = Sfx.new()
+	add_child(sound)
+	sound.track(pref("lagu", 0))
+	sound.levels(music_percent(), effect_percent())
+	UI.click = sound.fx.bind("click")
+	player = pref("color", 1)
+	level = pref("tingkat", 2)
+	board = Board.new()
+	board.theme_index = pref("theme", 0) % Board.THEMES.size()
+	board.square_tapped.connect(tap_square)
+	add_child(board)
+	add_child(layer)
+	online = Online.new()
+	online.game = self
+	add_child(online)
+	updater = Update.new()
+	updater.game = self
+	add_child(updater)
+	_build_ui()
+	show_menu()
+	if pref("seen", "") != Update.version(): # sekali setelah pasang/update
+		set_pref("seen", Update.version())
+		updater.history()
+	updater.check()
+
+
+# ---------- simpanan ----------
+
+func pref(key: String, fallback):
+	return config.get_value("catur", key) if config.has_section_key("catur", key) else fallback
+
+
+func set_pref(key: String, value) -> void:
+	if value == null:
+		if config.has_section_key("catur", key):
+			config.erase_section_key("catur", key)
+	else:
+		config.set_value("catur", key, value)
+	config.save(config_path)
+
+
+func _load_prefs() -> void:
+	if config.load(config_path) != OK:
+		_import_java_prefs()
+
+
+# Pindahkan simpanan aplikasi versi lama (SharedPreferences) supaya skor dan permainan tidak hilang.
+func _import_java_prefs() -> void:
+	if OS.get_name() != "Android":
+		return
+	var path := OS.get_user_data_dir().get_base_dir().path_join("shared_prefs/catur.xml")
+	var xml := XMLParser.new()
+	if not FileAccess.file_exists(path) or xml.open(path) != OK:
+		return
+	while xml.read() == OK:
+		if xml.get_node_type() != XMLParser.NODE_ELEMENT or not xml.has_attribute("name"):
+			continue
+		var key := xml.get_named_attribute_value("name")
+		match xml.get_node_name():
+			"int":
+				config.set_value("catur", key, int(xml.get_named_attribute_value("value")))
+			"boolean":
+				config.set_value("catur", key, xml.get_named_attribute_value("value") == "true")
+			"string":
+				var text := ""
+				if not xml.is_empty() and xml.read() == OK and xml.get_node_type() == XMLParser.NODE_TEXT:
+					text = xml.get_node_data().xml_unescape()
+				config.set_value("catur", key, text)
+	config.save(config_path)
+
+
+func player_id() -> String:
+	var id: String = pref("pemain", "")
+	if id == "":
+		var hex := Crypto.new().generate_random_bytes(16).hex_encode()
+		id = "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4), hex.substr(16, 4), hex.substr(20)]
+		set_pref("pemain", id)
+	return id
+
+
+func share_text(text: String) -> void:
+	updater.share_text(text)
+
+
+# ---------- tampilan ----------
+
+# Semua tampilan di atas papan; dibangun ulang saat bahasa diganti.
+func _build_ui() -> void:
+	if root:
+		root.queue_free()
+	tiles.clear()
+	root = Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var theme := Theme.new()
+	theme.default_font_size = 15
+	root.theme = theme
+	layer.add_child(root)
+	menu = _build_menu()
+	hud = _build_hud()
+
+	check_text = UI.panel(_center_box(0.5), UI.box(Color("e11d48", 0.87), 100, Color.TRANSPARENT, 0, 16))
+	UI.label(check_text, UI.s("SKAK!", "CHECK!"), 44, Color.WHITE, true).autowrap_mode = TextServer.AUTOWRAP_OFF
+	check_text.visible = false
+	hint_panel = UI.panel(_center_box(0.82), UI.box(Color("2b1b55", 0.95), 24, Color.TRANSPARENT, 0, 13))
+	hint_panel.z_index = 5
+	hint_label = UI.label(hint_panel, "", 15)
+	hint_label.custom_minimum_size.x = 320
+	hint_panel.visible = false
+
+
+func _center_box(height: float) -> CenterContainer:
+	var c := CenterContainer.new()
+	c.anchor_right = 1
+	c.anchor_top = height
+	c.anchor_bottom = height
+	c.offset_top = -50
+	c.offset_bottom = 50
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.z_index = 5
+	root.add_child(c)
+	return c
+
+
+func _margin(sides: int, top: int, bottom: int) -> VBoxContainer:
+	var m := MarginContainer.new()
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var inset := _safe_insets()
+	m.add_theme_constant_override("margin_left", sides)
+	m.add_theme_constant_override("margin_right", sides)
+	m.add_theme_constant_override("margin_top", top + inset.x)
+	m.add_theme_constant_override("margin_bottom", bottom + inset.y)
+	root.add_child(m)
+	return UI.column(m, 0)
+
+
+# tinggi poni/bilah sistem (atas, bawah) dalam satuan tampilan
+func _safe_insets() -> Vector2i:
+	if OS.get_name() != "Android":
+		return Vector2i.ZERO
+	var screen := DisplayServer.screen_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	var scale := get_viewport().get_visible_rect().size.y / screen.y
+	return Vector2i(int(safe.position.y * scale), int(maxi(0, screen.y - safe.end.y) * scale))
+
+
+func _gap(parent: Node, height: float) -> void:
+	var c := Control.new()
+	c.custom_minimum_size.y = height
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if height == 0:
+		c.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(c)
+
+
+func _build_menu() -> Control:
+	var l := _margin(14, 18, 10)
+	var title := UI.shiny(l, "CATUR\nMASTER", 42)
+	title.add_theme_constant_override("line_spacing", -6)
+	_gap(l, 4)
+	UI.label(l, UI.s("Duel otak di papan 3D", "A battle of minds in 3D"), 14, Color("e9ddff"))
+	_gap(l, 0)
+
+	continue_tile = _tile(l, "restart", UI.s("Lanjutkan", "Continue"), UI.s("Teruskan duel terakhir", "Resume your last duel"), UI.ORANGE, resume_game)
+	_gap(l, 10)
+	_hero(l, "online", UI.s("Mabar Online", "Play Online"), UI.s("Tantang temanmu, rebut puncak skor", "Challenge friends, top the scores"), UI.SKY, func(): online.lobby())
+	_gap(l, 10)
+	var cards := UI.row(l, 8)
+	_card(cards, "robot", UI.s("Komputer", "Computer"), UI.s("6 tingkat", "6 levels"), UI.PINK, choose_level)
+	_card(cards, "users", UI.s("2 Pemain", "2 Players"), UI.s("Satu HP", "Same phone"), UI.BLUE, func(): new_game(PVP))
+	_card(cards, "trophy", UI.s("Skor", "Scores"), UI.s("Para juara", "Champions"), UI.AMBER, func(): online.leaderboard())
+	_gap(l, 12)
+
+	var dock := UI.panel(l, UI.box(Color("140c2e", 0.7), 28, Color("ffd67a", 0.4), 1, 8))
+	var navs := UI.row(dock, 0)
+	_nav(navs, "book", UI.s("Panduan", "Guide"), UI.TEAL, show_guide)
+	_nav(navs, "palette", UI.s("Tema", "Themes"), UI.GREEN, show_themes)
+	_nav(navs, "gear", UI.s("Setelan", "Settings"), UI.PURPLE, show_settings)
+	_nav(navs, "share", UI.s("Bagikan", "Share"), Color("c2410c"), func(): updater.share())
+	_nav(navs, "update", UI.s("Riwayat", "History"), UI.SKY, func(): updater.history())
+	_gap(l, 6)
+	UI.label(l, "© Riyan 2025  •  v" + Update.version(), 11, Color(1, 1, 1, 0.6))
+	return l.get_parent()
+
+
+func _tile(parent: Node, icon: String, title: String, sub: String, color: Color, action: Callable) -> Control:
+	var p := UI.panel(parent, UI.box(color, 20, Color(1, 1, 1, 0.55), 2, 10))
+	var h := UI.row(p, 9)
+	UI.badge(h, icon, Color(0, 0, 0, 0.25), 46)
+	var words := UI.column(h, 0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.label(words, title, 15, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.label(words, sub, 11, Color(1, 1, 1, 0.9), false, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.pressable(p, action)
+	tiles.append(p)
+	return p
+
+
+func _hero(parent: Node, icon: String, title: String, sub: String, color: Color, action: Callable) -> void:
+	var p := UI.panel(parent, UI.box(color, 26, UI.GOLD, 2, 12))
+	var h := UI.row(p, 14)
+	var badge := UI.badge(h, icon, Color(0, 0, 0, 0.33), 60)
+	badge.pivot_offset = Vector2(30, 30)
+	var beat := badge.create_tween().set_loops()
+	beat.tween_property(badge, "scale", Vector2(1.09, 1.09), 0.85)
+	beat.tween_property(badge, "scale", Vector2.ONE, 0.85)
+	var words := UI.column(h, 0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	UI.label(words, title, 21, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.label(words, sub, 12, Color(1, 1, 1, 0.95), false, HORIZONTAL_ALIGNMENT_LEFT)
+	var arrow := UI.badge(h, "play", UI.GOLD, 36)
+	arrow.get_child(0).modulate = Color("3b2405")
+	UI.pressable(p, action)
+	tiles.append(p)
+
+
+func _card(parent: Node, icon: String, title: String, sub: String, color: Color, action: Callable) -> void:
+	var p := UI.panel(parent, UI.box(color.darkened(0.1), 22, Color(1, 1, 1, 0.47), 2, 8))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := UI.column(p, 4)
+	UI.badge(v, icon, Color(0, 0, 0, 0.28), 50)
+	UI.label(v, title, 14, Color.WHITE, true)
+	UI.label(v, sub, 11, Color(1, 1, 1, 0.87))
+	UI.pressable(p, action)
+	tiles.append(p)
+
+
+func _nav(parent: Node, icon: String, title: String, color: Color, action: Callable) -> void:
+	var p := UI.panel(parent, StyleBoxEmpty.new())
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := UI.column(p, 4)
+	UI.badge(v, icon, color, 46)
+	UI.label(v, title, 11, Color("ede9fe"))
+	UI.pressable(p, action)
+	tiles.append(p)
+
+
+func _build_hud() -> Control:
+	var l := _margin(12, 14, 10)
+	status_panel = UI.panel(l, UI.box(Color("b7791f", 0.93), 18, UI.GOLD, 2, 11))
+	var h := UI.row(status_panel, 12)
+	status_badge = UI.row(h, 0)
+	status = UI.label(h, "", 18, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+	_gap(l, 8)
+	captured = Widgets.Captured.new()
+	l.add_child(captured)
+	_gap(l, 0)
+	var bar := UI.row(l, 8)
+	undo_button = _small(bar, UI.s("Urungkan", "Undo"), "undo", UI.ORANGE, undo)
+	_small(bar, UI.s("Kamera", "Camera"), "camera", UI.PURPLE, next_camera)
+	_small(bar, UI.s("Tema", "Themes"), "palette", UI.GREEN, show_themes)
+	_small(bar, "Menu", "menu", UI.BLUE, show_game_menu)
+	return l.get_parent()
+
+
+# tombol kecil dengan ikon di atas tulisan
+func _small(parent: Node, text: String, icon: String, color: Color, action: Callable) -> Button:
+	var b := UI.button(parent, text, icon, color, action)
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.add_theme_constant_override("icon_max_width", 26)
+	b.add_theme_font_size_override("font_size", 11)
+	b.custom_minimum_size.y = 66
+	return b
+
+
+func show_popup(next: GamePopup) -> void:
+	dismiss()
+	popup = next
+	root.add_child(popup)
+
+
+func dismiss() -> void:
+	if is_instance_valid(popup):
+		popup.close()
+	popup = null
+
+
+# pesan singkat di bawah layar
+func hint(message: String) -> void:
+	hint_label.text = message
+	hint_panel.visible = true
+	root.move_child(hint_panel.get_parent(), -1)
+	if hint_tween:
+		hint_tween.kill()
+	hint_panel.modulate.a = 0
+	hint_tween = hint_panel.create_tween()
+	hint_tween.tween_property(hint_panel, "modulate:a", 1.0, 0.22)
+	hint_tween.tween_interval(2.0)
+	hint_tween.tween_callback(hint_panel.hide)
+
+
+func show_menu() -> void:
+	generation += 1
+	dismiss()
+	online.leave()
+	playing = false
+	board.menu = true
+	board.pieces = Chess.start().board
+	board.selected = -1
+	board.targets = []
+	board.last_from = -1
+	board.last_to = -1
+	board.check = -1
+	board.anim_time = 1
+	board.anim_taken = 0
+	board.refresh()
+	menu.visible = true
+	hud.visible = false
+	check_text.visible = false
+	continue_tile.visible = pref("moves", null) != null
+	sound.silence_clips()
+	sound.music(false)
+	await get_tree().process_frame
+	for i in tiles.size():
+		if is_instance_valid(tiles[i]):
+			UI.pop_in(tiles[i], 0.05 + i * 0.06)
+
+
+# ---------- pilihan lawan ----------
+
+static func level_name(i: int) -> String:
+	return UI.s(["Pemula", "Mudah", "Sedang", "Sulit", "Master", "Grandmaster"][i],
+		["Beginner", "Easy", "Medium", "Hard", "Master", "Grandmaster"][i])
+
+
+static func color_name(color: int) -> String:
+	return UI.s("Putih", "White") if color == 1 else UI.s("Hitam", "Black")
+
+
+func choose_level() -> void:
+	var notes := [UI.s("Jalan sesukanya", "Plays at random"), UI.s("Masih sering lengah", "Often careless"),
+		UI.s("Mulai berpikir", "Starts thinking"), UI.s("Jeli melihat peluang", "Spots chances"),
+		UI.s("Tangguh, berpikir lebih lama", "Tough, thinks longer"), UI.s("Tidak mudah dijebak", "Hard to trap")]
+	var colors := [UI.TEAL, UI.GREEN, UI.SKY, UI.ORANGE, UI.RED, UI.PURPLE]
+	var icons := ["sparkle", "star", "flag", "swords", "trophy", "crown"]
+	var p := GamePopup.new(UI.s("Lawan Komputer", "Versus Computer"), "robot", UI.PINK)
+	var side: Array = [null]
+	side[0] = UI.button(p.body, _side_label(), "swap", UI.GREY, func():
+		_set_side(-player)
+		side[0].text = _side_label())
+	var tile_count := tiles.size()
+	for i in Chess.LEVELS:
+		_tile(p.body, icons[i], level_name(i), notes[i], colors[i], func():
+			level = i
+			set_pref("tingkat", i)
+			p.close()
+			new_game(CPU))
+	tiles.resize(tile_count) # ubin popup tidak ikut animasi menu
+	p.button(UI.s("Batal", "Cancel"), "", UI.GREY)
+	show_popup(p)
+
+
+func _side_label() -> String:
+	return UI.s("Kamu main: ", "You play: ") + color_name(player)
+
+
+func _set_side(color: int) -> void:
+	player = color
+	set_pref("color", color)
+
+
+func show_game_menu() -> void:
+	var p := GamePopup.new(UI.s("Jeda Permainan", "Paused"), "menu", UI.BLUE).button(UI.s("Lanjut bermain", "Resume"), "play", UI.GREEN)
+	if mode != ONLINE:
+		p.button(UI.s("Mulai ulang", "Restart"), "undo", UI.ORANGE, func(): new_game(mode))
+		p.button(UI.s("Ganti warna", "Switch sides"), "swap", UI.PURPLE, swap_color)
+	p.button(UI.s("Setelan", "Settings"), "gear", UI.PINK, show_settings)
+	p.button(UI.s("Cara bermain", "How to play"), "book", UI.TEAL, show_guide)
+	p.button(UI.s("Menyerah", "Resign") if mode == ONLINE and not over else UI.s("Menu utama", "Main menu"), "home", UI.BLUE, leave_game)
+	show_popup(p)
+
+
+func leave_game() -> void:
+	if mode != ONLINE or over:
+		show_menu()
+		return
+	show_popup(GamePopup.new(UI.s("Menyerah?", "Resign?"), "flag", UI.RED)
+		.message(UI.s("Keluar sekarang dihitung kalah.", "Leaving now counts as a loss."))
+		.button(UI.s("Lanjut bertarung", "Keep fighting"), "swords", UI.GREEN)
+		.button(UI.s("Ya, menyerah", "Yes, resign"), "flag", UI.RED, show_menu))
+
+
+func swap_color() -> void:
+	var flip := func():
+		_set_side(-player)
+		new_game(mode)
+	if moves.is_empty():
+		flip.call()
+		return
+	show_popup(GamePopup.new(UI.s("Tukar Pasukan?", "Swap Armies?"), "swap", UI.PURPLE)
+		.message(UI.s("Ganti warna akan memulai ulang permainan ini.", "Switching sides restarts this game."))
+		.button(UI.s("Ya, tukar!", "Yes, swap!"), "swap", UI.PURPLE, flip)
+		.button(UI.s("Batal", "Cancel"), "", UI.GREY))
+
+
+# ---------- tema ----------
+
+func show_themes() -> void:
+	var p := GamePopup.new(UI.s("Pilih Tema", "Choose a Theme"), "palette", UI.GREEN)
+	p.dim = 0.3 # papan di belakang tetap terlihat berganti warna
+	var grid := GridContainer.new()
+	grid.columns = 2
+	p.body.add_child(grid)
+	var swatches: Array = []
+	for i in Board.THEMES.size():
+		var swatch := Widgets.Swatch.new(Board.THEMES[i], Board.theme_name(i))
+		swatch.chosen = i == board.theme_index
+		swatch.gui_input.connect(func(e):
+			if e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				sound.fx("promote")
+				set_pref("theme", i)
+				board.apply_theme(i)
+				for other in swatches:
+					other.chosen = other == swatch
+				UI.pop_in(swatch))
+		swatch.mouse_filter = Control.MOUSE_FILTER_PASS
+		swatches.append(swatch)
+		grid.add_child(swatch)
+	p.button(UI.s("Pakai tema ini", "Use this theme"), "check", UI.GREEN)
+	show_popup(p)
+
+
+# ---------- setelan ----------
+
+func music_percent() -> int:
+	return pref("musik", 55 if pref("sound", true) else 0)
+
+
+func effect_percent() -> int:
+	return pref("efek", 100 if pref("sound", true) else 0)
+
+
+static func _volume_label(text: String, percent: int) -> String:
+	return text + "   " + (UI.s("mati", "off") if percent == 0 else "%d%%" % percent)
+
+
+func _slider(parent: Node, icon: String, title: String, key: String, value: int, color: Color) -> void:
+	var box := UI.section(parent, icon, _volume_label(title, value), color)
+	var heading: Label = box.get_child(0).get_node("heading")
+	var bar := HSlider.new()
+	bar.max_value = 100
+	bar.value = value
+	bar.custom_minimum_size.y = 34
+	bar.value_changed.connect(func(v: float):
+		heading.text = _volume_label(title, int(v))
+		set_pref(key, int(v))
+		sound.levels(music_percent(), effect_percent())
+		sound.music(true)) # supaya perubahan langsung terdengar
+	bar.drag_ended.connect(func(_changed):
+		if key == "efek":
+			sound.fx("promote"))
+	box.add_child(bar)
+
+
+# deretan pilihan; yang aktif berwarna terang dan bertanda centang
+func _choices(parent: Node, icon: String, title: String, color: Color, names: Array, current: int, per_row: int, chosen: Callable) -> void:
+	var box := UI.section(parent, icon, title, color)
+	var grid := GridContainer.new()
+	grid.columns = per_row
+	box.add_child(grid)
+	var buttons: Array = []
+	var mark := func(b: Button, on: bool):
+		UI.style_button(b, color if on else UI.GREY)
+		b.icon = UI.icon("check") if on else null
+	for i in names.size():
+		var b := UI.button(grid, names[i], "", UI.GREY, func():
+			for k in buttons.size():
+				mark.call(buttons[k], k == i)
+			chosen.call(i))
+		b.add_theme_font_size_override("font_size", 13)
+		b.add_theme_constant_override("icon_max_width", 16)
+		b.expand_icon = true
+		buttons.append(b)
+		mark.call(b, i == current)
+
+
+func show_settings() -> void:
+	var p := GamePopup.new(UI.s("Setelan", "Settings"), "gear", UI.PURPLE)
+	_choices(p.body, "globe", "Bahasa / Language", UI.SKY, ["Indonesia", "English"], 1 if UI.english else 0, 2, set_language)
+	_choices(p.body, "music", UI.s("Lagu latar", "Background music"), UI.PINK,
+		[UI.s("Klasik", "Classic"), UI.s("Tenang", "Calm"), "Arcade", "Zen", UI.s("Epik", "Epic")], pref("lagu", 0), 3, func(i):
+			set_pref("lagu", i)
+			sound.track(i)
+			sound.music(true))
+	_slider(p.body, "music", UI.s("Volume musik", "Music volume"), "musik", music_percent(), UI.PURPLE)
+	_slider(p.body, "sound", UI.s("Efek suara", "Sound effects"), "efek", effect_percent(), UI.GREEN)
+	var vibrate := CheckButton.new()
+	vibrate.text = UI.s("Getar", "Vibration")
+	vibrate.icon = UI.icon("vibrate")
+	vibrate.expand_icon = true
+	vibrate.add_theme_constant_override("icon_max_width", 26)
+	vibrate.button_pressed = pref("getar", true)
+	vibrate.toggled.connect(func(on):
+		set_pref("getar", on)
+		if on:
+			buzz(60))
+	p.body.add_child(vibrate)
+	p.button(UI.s("Selesai", "Done"), "check", UI.GREEN)
+	p.on_close = func():
+		if not playing or over:
+			sound.music(false)
+	show_popup(p)
+	sound.music(true)
+
+
+func set_language(index: int) -> void:
+	if UI.english == (index == 1):
+		return
+	if playing and mode == ONLINE and not over:
+		hint(UI.s("Ganti bahasa setelah mabar selesai.", "Change language after the online game."))
+		return
+	set_pref("english", index == 1)
+	UI.english = index == 1
+	popup = null
+	_build_ui()
+	if playing:
+		open_game() # permainan lanjut dari daftar langkah
+	else:
+		show_menu()
+	show_settings()
+
+
+# ---------- panduan ----------
+
+func _piece_row(parent: Node, type: int, title: String, detail: String) -> void:
+	var h := UI.row(parent, 10)
+	h.add_child(Widgets.Coin.new(type, true, 42))
+	var words := UI.column(h, 0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.label(words, title, 15, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.label(words, detail, 13, Color("cfc8e8"), false, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func show_guide() -> void:
+	var p := GamePopup.new(UI.s("Cara Bermain", "How to Play"), "book", UI.TEAL)
+	UI.section(p.body, "target", UI.s("Tujuan", "Goal"), UI.ORANGE, UI.s("Putih jalan dulu. Menang dengan SKAKMAT: raja lawan diserang dan tidak bisa lolos.",
+		"White moves first. Win by CHECKMATE: the enemy king is attacked and cannot escape."))
+	UI.section(p.body, "touch", UI.s("Kontrol", "Controls"), UI.SKY, UI.s("• Ketuk bidakmu, lalu titik hijau untuk jalan\n• Cincin merah berarti bisa dimakan\n• Geser untuk memutar papan\n• Cubit untuk memperbesar",
+		"• Tap your piece, then a green dot to move\n• A red ring means you can capture\n• Drag to rotate the board\n• Pinch to zoom"))
+	var army := UI.section(p.body, "swords", UI.s("Pasukanmu", "Your army"), UI.GREEN)
+	_piece_row(army, 6, UI.s("Raja", "King"), UI.s("1 kotak ke segala arah", "1 square any direction"))
+	_piece_row(army, 5, UI.s("Menteri  •  9 poin", "Queen  •  9 pts"), UI.s("Lurus dan diagonal sejauh apa pun", "Straight and diagonal, any distance"))
+	_piece_row(army, 4, UI.s("Benteng  •  5 poin", "Rook  •  5 pts"), UI.s("Lurus: maju, mundur, samping", "Straight lines"))
+	_piece_row(army, 3, UI.s("Gajah  •  3 poin", "Bishop  •  3 pts"), UI.s("Diagonal saja", "Diagonals only"))
+	_piece_row(army, 2, UI.s("Kuda  •  3 poin", "Knight  •  3 pts"), UI.s("Bentuk huruf L, bisa melompat", "L shape, can jump"))
+	_piece_row(army, 1, UI.s("Pion  •  1 poin", "Pawn  •  1 pt"), UI.s("Maju 1 (2 dari awal), makan menyerong", "Forward 1 (2 from start), captures diagonally"))
+	UI.section(p.body, "sparkle", UI.s("Jurus khusus", "Special moves"), UI.PURPLE, UI.s("• Rokade: raja geser 2 kotak ke arah benteng, jika keduanya belum pernah jalan, jalur kosong, dan raja tidak sedang atau melewati skak.\n• En passant: pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.\n• Promosi: pion di ujung papan berubah jadi bidak lain.",
+		"• Castling: move the king 2 squares toward a rook if neither has moved, the path is empty, and the king is not in or through check.\n• En passant: an enemy pawn that just advanced 2 squares beside yours can be captured diagonally, that turn only.\n• Promotion: a pawn reaching the far side becomes another piece."))
+	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
+		"• Create a room and send the code to a friend\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
+	UI.section(p.body, "handshake", UI.s("Seri", "Draws"), UI.GREY, UI.s("Pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah.", "Stalemate, insufficient material, threefold repetition, or 50 moves."))
+	UI.section(p.body, "crown", UI.s("Tips juara", "Winning tips"), UI.PINK, UI.s("• Kuasai kotak tengah\n• Keluarkan kuda dan gajah lebih awal\n• Amankan raja dengan rokade",
+		"• Control the centre\n• Develop knights and bishops early\n• Castle to protect your king"))
+	p.button(UI.s("Siap bertanding!", "Ready to play!"), "play", UI.GREEN)
+	show_popup(p)
+
+
+func next_camera() -> void:
+	camera_step = (camera_step + 1) % 3
+	board.reset_camera((player < 0) != (camera_step == 2))
+	if camera_step == 1:
+		board.top_view()
+
+
+# ---------- alur permainan ----------
+
+func current() -> Chess:
+	return states.back()
+
+
+# giliran bukan milik orang yang memegang HP
+func waiting_turn() -> bool:
+	if mode == CPU:
+		return current().turn != player
+	return mode == ONLINE and current().turn != online_color
+
+
+func new_game(new_mode: int) -> void:
+	online.leave()
+	mode = new_mode
+	player = pref("color", 1)
+	moves.clear()
+	open_game()
+	sound.clip("gmmulai.mp3")
+
+
+func resume_game() -> void:
+	mode = pref("mode", CPU if pref("bot", false) else PVP)
+	level = pref("tingkat", 2)
+	player = pref("color", 1)
+	moves.clear()
+	var position := Chess.start()
+	for text in str(pref("moves", "")).split(",", false):
+		var m := int(text)
+		if not position.legal(Chess.from_of(m)).has(m): # simpanan rusak: buang
+			set_pref("moves", null)
+			show_menu()
+			return
+		position.make(m)
+		moves.append(m)
+	open_game()
+
+
+func open_game() -> void:
+	generation += 1
+	dismiss()
+	states = [Chess.start()]
+	for m in moves:
+		states.append(current().after(m))
+	playing = true
+	over = false
+	selected = -1
+	legal = []
+	camera_step = 0
+	board.menu = false
+	board.reset_camera(online_color < 0 if mode == ONLINE else player < 0)
+	undo_button.disabled = mode == ONLINE
+	undo_button.modulate.a = 0.4 if mode == ONLINE else 1.0
+	menu.visible = false
+	hud.visible = true
+	check_text.visible = false
+	save_game()
+	refresh(-1)
+	sound.silence_clips()
+	sound.music(true)
+	think()
+
+
+# ---------- mabar ----------
+
+func open_online(color: int, rival: String) -> void:
+	mode = ONLINE
+	online_color = color
+	player = color
+	opponent = rival
+	moves.clear()
+	open_game()
+	sound.clip("gmmulai.mp3")
+	hint(UI.s("Lawanmu: ", "Opponent: ") + rival + "  •  " + UI.s("kamu ", "you are ") + color_name(color))
+
+
+# samakan dengan daftar langkah di server
+func sync_online(remote: Array) -> void:
+	if not playing or mode != ONLINE:
+		return
+	var same := 0
+	while same < moves.size() and same < remote.size() and moves[same] == remote[same]:
+		same += 1
+	if same < moves.size(): # langkah kita ditolak server: mundur
+		moves.resize(same)
+		open_game()
+	for i in range(moves.size(), remote.size()):
+		var m: int = remote[i]
+		if not current().legal(Chess.from_of(m)).has(m):
+			return
+		apply_move(m)
+
+
+# winner: 1 putih, -1 hitam, 0 seri. Kalau papan sudah menampilkan akhir permainan, tidak diulang.
+func finish_online(result: String, winner: int) -> void:
+	if not playing or mode != ONLINE or over:
+		return
+	over = true
+	refresh(-1)
+	var won := winner == online_color
+	var message := UI.s("Lawan menghilang terlalu lama.", "A player was away too long.") if result == "timeout" \
+		else UI.s("Salah satu pemain menyerah.", "A player resigned.") if result == "resign" \
+		else UI.s("Permainan selesai.", "Game over.")
+	if winner != 0:
+		message += "\n" + color_name(winner) + UI.s(" menang.", " wins.")
+	celebrate(UI.s("Hasil Seri", "Draw") if winner == 0 else UI.s("Kamu Menang!", "You Win!") if won else UI.s("Kamu Kalah", "You Lose"), message, won, winner != 0)
+
+
+func save_game() -> void:
+	if mode == ONLINE:
+		return # permainan lokal yang tersimpan tidak ditimpa
+	if over:
+		set_pref("moves", null)
+	else:
+		config.set_value("catur", "mode", mode)
+		set_pref("moves", ",".join(moves.map(func(m): return str(m))))
+
+
+# gambar ulang; animate = indeks langkah yang dianimasikan, atau -1
+func refresh(animate: int) -> void:
+	var now := current()
+	board.pieces = now.board.duplicate()
+	board.selected = selected
+	board.targets = legal.map(func(m): return Chess.to_of(m))
+	board.last_from = -1 if moves.is_empty() else Chess.from_of(moves.back())
+	board.last_to = -1 if moves.is_empty() else Chess.to_of(moves.back())
+	board.check = now.kings[0 if now.turn == 1 else 1] if now.in_check() else -1
+	if animate >= 0:
+		var before: Chess = states[animate]
+		var m: int = moves[animate]
+		var from := Chess.from_of(m)
+		var to := Chess.to_of(m)
+		board.anim_from = from
+		board.anim_to = to
+		board.taken_square = before.capture_square(m)
+		board.anim_taken = before.board[board.taken_square] if board.taken_square >= 0 else 0
+		var castled := absi(before.board[from]) == Chess.K and absi(to - from) == 2
+		board.rook_from = (from + 3 if to > from else from - 4) if castled else -1
+		@warning_ignore("integer_division")
+		board.rook_to = (from + to) / 2 if castled else -1
+		board.anim_time = 0.0
+	board.refresh()
+	if over:
+		show_status(UI.s("Permainan selesai", "Game over"), "flag", now.turn)
+	elif mode == CPU and waiting_turn():
+		show_status(UI.s("Komputer berpikir…", "Computer is thinking…"), "robot", now.turn)
+	elif mode == ONLINE:
+		show_status(UI.s("Menunggu ", "Waiting for ") + opponent if waiting_turn() else UI.s("Giliranmu!", "Your turn!"), "online", now.turn)
+	else:
+		show_status(UI.s("Giliran ", "Turn: ") + color_name(now.turn), "crown", now.turn)
+	show_captured()
+
+
+# papan status berganti warna sesuai giliran dan memantul saat teksnya berubah
+func show_status(message: String, icon: String, turn: int) -> void:
+	if status.text == message:
+		return
+	status.text = message
+	status_panel.add_theme_stylebox_override("panel", UI.box(Color("b7791f", 0.93) if turn == 1 else Color("4c3fb0", 0.93), 18, UI.GOLD, 2, 11))
+	for child in status_badge.get_children():
+		child.queue_free()
+	UI.badge(status_badge, icon, UI.AMBER if turn == 1 else UI.PURPLE, 34)
+	UI.pop_in(status_panel)
+
+
+func show_captured() -> void:
+	var taken := [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]] # [0] direbut putih, [1] direbut hitam
+	var points := [0, 1, 3, 3, 5, 9, 0]
+	var lead := 0
+	for i in moves.size():
+		var sq: int = states[i].capture_square(moves[i])
+		if sq < 0:
+			continue
+		var p: int = states[i].board[sq]
+		taken[0 if p < 0 else 1][absi(p)] += 1
+		lead += (1 if p < 0 else -1) * points[absi(p)]
+	captured.set_taken(taken[0], taken[1], lead)
+
+
+func tap_square(square: int) -> void:
+	if not playing or over or waiting_turn() or is_instance_valid(popup):
+		return
+	var matches: Array = legal.filter(func(m): return Chess.to_of(m) == square)
+	if matches.size() > 1: # promosi
+		var p := GamePopup.new(UI.s("Naik Pangkat!", "Promotion!"), "crown", UI.PURPLE).message(UI.s("Pionmu sampai di ujung. Jadi apa?", "Your pawn made it. Become what?"))
+		var names := [UI.s("Menteri", "Queen"), UI.s("Benteng", "Rook"), UI.s("Gajah", "Bishop"), UI.s("Kuda", "Knight")]
+		var colors := [UI.PINK, UI.BLUE, UI.GREEN, UI.ORANGE]
+		for i in 4:
+			var choice: int = matches[i]
+			var line := UI.row(p.body, 8)
+			line.add_child(Widgets.Coin.new(Chess.promo_of(choice), current().turn == 1, 42))
+			UI.button(line, names[i], "", colors[i], func():
+				p.close()
+				commit(choice))
+		show_popup(p)
+		return
+	if matches.size() == 1:
+		commit(matches[0])
+		return
+	var own: bool = current().board[square] * current().turn > 0
+	var again := square == selected
+	if own and not again:
+		sound.fx("select")
+	elif selected >= 0 and not again:
+		sound.fx("invalid")
+	selected = square if own and not again else -1
+	legal = Array(current().legal(selected)) if selected >= 0 else []
+	refresh(-1)
+
+
+# langkah dari pemegang HP
+func commit(m: int) -> void:
+	var report := mode == ONLINE
+	var index := moves.size()
+	apply_move(m)
+	if report:
+		online.send(index, m)
+
+
+func apply_move(m: int) -> void:
+	var before := current()
+	var next := before.after(m)
+	var taken := before.capture_square(m)
+	var castled := absi(before.board[Chess.from_of(m)]) == Chess.K and absi(Chess.to_of(m) - Chess.from_of(m)) == 2
+	moves.append(m)
+	states.append(next)
+	selected = -1
+	legal = []
+	var result := next.result()
+	var key := next.key()
+	var seen := states.filter(func(s): return s.key() == key).size()
+	if result == Chess.PLAYING and seen >= 3:
+		result = REPETITION
+	over = result != Chess.PLAYING
+	save_game()
+	refresh(moves.size() - 1)
+
+	sound.fx("promote" if Chess.promo_of(m) != 0 else "capture" if taken >= 0 else "castle" if castled else "move")
+	if taken >= 0:
+		board.celebrate(taken, 36)
+		buzz(45)
+	if over:
+		end_game(result)
+	else:
+		if next.in_check():
+			flash_check()
+		think()
+
+
+func buzz(ms: int) -> void:
+	if pref("getar", true):
+		Input.vibrate_handheld(ms)
+
+
+func flash_check() -> void:
+	sound.clip("skak.mp3")
+	sound.fx("check")
+	buzz(150)
+	check_text.visible = true
+	await get_tree().process_frame
+	UI.pop_in(check_text)
+	var ticket := generation
+	await get_tree().create_timer(1.0).timeout
+	if ticket == generation and is_instance_valid(check_text):
+		check_text.visible = false
+
+
+func end_game(result: int) -> void:
+	var winner := -current().turn
+	var mate := result == Chess.MATE
+	var won := mate and (mode == PVP or winner == player)
+	var title := UI.s("Hasil Seri", "Draw") if not mate else UI.s("Skakmat!", "Checkmate!") if mode == PVP \
+		else UI.s("Selamat, kamu menang!", "You win!") if won else UI.s("Kamu kalah", "You lose")
+	var message := color_name(winner) + UI.s(" memenangkan permainan.", " wins the game.") if mate \
+		else UI.s("Pat: tidak ada langkah sah.", "Stalemate: no legal move.") if result == Chess.STALEMATE \
+		else UI.s("Bidak tersisa tidak cukup untuk skakmat.", "Not enough pieces to checkmate.") if result == Chess.MATERIAL \
+		else UI.s("Posisi yang sama terulang tiga kali.", "Same position three times.") if result == REPETITION \
+		else UI.s("Aturan 50 langkah.", "50-move rule.")
+	if mate:
+		sound.clip("skakmat.mp3")
+	celebrate(title, message, won, mate)
+
+
+func celebrate(title: String, message: String, won: bool, decided: bool) -> void:
+	var ticket := generation
+	await get_tree().create_timer(0.9).timeout
+	if ticket != generation:
+		return
+	sound.music(false)
+	sound.clip("seri.mp3" if not decided else "menang.wav" if won else "kalah.mp3")
+	if won:
+		sound.fx("win")
+		for i in 5:
+			get_tree().create_timer(i * 0.28).timeout.connect(board.celebrate.bind(-1, 60))
+	await get_tree().create_timer(1.5 if won else 0.2).timeout
+	if ticket != generation:
+		return
+	@warning_ignore("integer_division")
+	var full_moves := (moves.size() + 1) / 2
+	var p := GamePopup.new(title, "handshake" if not decided else "trophy" if won else "flag", UI.AMBER if won else UI.RED if decided else UI.SKY) \
+		.message(message + "\n" + str(full_moves) + UI.s(" langkah dimainkan.", " moves played."))
+	if mode == ONLINE:
+		p.button(UI.s("Lihat papan skor", "Leaderboard"), "trophy", UI.GREEN, func():
+			show_menu()
+			online.leaderboard())
+	else:
+		p.button(UI.s("Main lagi", "Play again"), "play", UI.GREEN, func(): new_game(mode))
+	p.button(UI.s("Bagikan hasil", "Share result"), "share", UI.PURPLE, func(): share_text("Catur Master: %s %s" % [title, message]))
+	p.button(UI.s("Menu utama", "Main menu"), "home", UI.BLUE, show_menu)
+	show_popup(p)
+
+
+func think() -> void:
+	if over or mode != CPU or not waiting_turn():
+		return
+	var ticket := generation
+	await get_tree().create_timer(0.6).timeout
+	if ticket != generation:
+		return
+	var thread := Thread.new()
+	threads.append(thread)
+	var position := current().copy()
+	var strength := level
+	thread.start(func():
+		var m := position.best_move(strength)
+		_thought.call_deferred(thread, ticket, m))
+
+
+func _thought(thread: Thread, ticket: int, m: int) -> void:
+	thread.wait_to_finish()
+	threads.erase(thread)
+	if ticket == generation and m >= 0:
+		apply_move(m)
+
+
+func undo() -> void:
+	var index := moves.size() - 1 # lawan komputer: mundur sampai giliran pemain
+	while index >= 0 and mode == CPU and states[index].turn != player:
+		index -= 1
+	if mode == ONLINE or over or index < 0:
+		hint(UI.s("Tidak ada langkah untuk dibatalkan.", "Nothing to undo."))
+		return
+	moves.resize(index)
+	var step := camera_step
+	open_game()
+	camera_step = step
+	sound.fx("undo")
+
+
+# ---------- siklus hidup ----------
+
+# Kembali dua kali (selang < 2 detik) memunculkan konfirmasi keluar.
+func back() -> void:
+	if is_instance_valid(popup) and popup.cancelable:
+		dismiss()
+		return
+	var now := Time.get_ticks_msec()
+	var twice := now - last_back < 2000
+	last_back = now
+	if playing and mode == ONLINE and not over:
+		leave_game() # jangan menyerah tanpa sengaja
+		return
+	if twice and not playing:
+		confirm_exit()
+		return
+	if playing:
+		show_menu() # tekan pertama saat bermain: ke menu, permainan tersimpan
+	hint(UI.s("Tekan sekali lagi untuk keluar", "Press back again to exit"))
+
+
+func confirm_exit() -> void:
+	hint_panel.hide()
+	show_popup(GamePopup.new(UI.s("Mau Keluar?", "Leaving?"), "exit", UI.RED)
+		.message(UI.s("Papan catur akan merindukanmu.\nPermainan yang belum selesai tetap tersimpan.", "The board will miss you.\nUnfinished games stay saved."))
+		.button(UI.s("Lanjut main", "Keep playing"), "play", UI.GREEN)
+		.button(UI.s("Ya, keluar", "Yes, exit"), "exit", UI.RED, func(): get_tree().quit()))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		back()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		online.pause(true)
+		sound.music(false)
+		sound.silence_clips()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		online.pause(false)
+		if playing and not over:
+			sound.music(true)
+		updater.check() # begitu aplikasi dibuka, tawarkan versi baru
+	elif what == NOTIFICATION_PREDELETE:
+		for t in threads:
+			t.wait_to_finish()

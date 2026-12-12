@@ -17,6 +17,14 @@ Hati-hati:
 - Judul commit tampil sebagai catatan update di HP: tulis dalam bahasa pengguna (`feat: ...` / `fix: ...`).
 - Jangan commit `android/catur.keystore`; kalau hilang atau diganti, HP lain tidak bisa update.
 
+## Versi Godot (`godot/`)
+
+Port aplikasi ke Godot 4.7 supaya bisa dijalankan dan di-debug di laptop tanpa HP. **Belum dirilis**: yang sampai ke pengguna masih `android/`. Perubahan fitur perlu diterapkan di keduanya sampai pemilik memindahkan rilis.
+
+- Pertama kali setelah clone: `sh godot/bangun.sh siapkan`. Main: `godot/MAIN.bat` (editor: `MAIN.bat -e`).
+- Tes: `sh godot/bangun.sh` (aturan + APK), `godot --headless --path godot res://alat/uji.tscn` (alur + mabar, butuh internet).
+- Tangkapan layar: `godot --path godot res://alat/foto.tscn -- <folder>`.
+
 ## Server mabar
 
 Google Apps Script, lihat `server/PANDUAN.md`. Setelah mengubah `server/Code.gs` atau `rules.js`: `sh server/pasang.sh`.

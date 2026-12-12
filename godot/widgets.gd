@@ -1,0 +1,173 @@
+class_name Widgets
+extends RefCounted
+# Keping bidak, papan hasil makan, dan contoh tema (digambar sendiri).
+
+
+# Bagian-bagian siluet bidak dalam kotak -1..1 (y ke bawah). 1 pion .. 6 raja.
+static func parts(type: int) -> Array:
+	var p: Array = [_box(-.62, .62, .62, .86), _box(-.5, .46, .5, .66)]
+	match type:
+		1:
+			p += [_shape([-.4, .5, -.16, -.08, .16, -.08, .4, .5]), _oval(0, -.04, .34, .1), _oval(0, -.4, .29, .29)]
+		2:
+			p += [_shape([-.42, .5, .4, .5, .38, .22, .14, -.06, .2, -.16, .54, -.04, .72, -.18, .68, -.36, .34, -.62, .18, -.68, .14, -.9, -.04, -.7, -.28, -.62, -.48, -.34, -.54, -.02, -.5, .28])]
+		3:
+			p += [_shape([-.34, .5, -.15, .1, .15, .1, .34, .5]), _oval(0, .1, .36, .09), _oval(0, -.28, .3, .4), _oval(0, -.76, .11, .11)]
+		4:
+			p += [_shape([-.36, .5, -.3, -.26, .3, -.26, .36, .5]), _box(-.46, -.46, .46, -.22), _box(-.46, -.72, -.22, -.4), _box(-.12, -.72, .12, -.4), _box(.22, -.72, .46, -.4)]
+		5:
+			p += [_shape([-.34, .5, -.26, .14, -.58, -.5, -.27, -.16, -.2, -.66, 0, -.2, .2, -.66, .27, -.16, .58, -.5, .26, .14, .34, .5]), _oval(-.6, -.56, .1, .1), _oval(-.21, -.72, .1, .1), _oval(.21, -.72, .1, .1), _oval(.6, -.56, .1, .1)]
+		6:
+			p += [_shape([-.34, .5, -.2, .08, -.52, -.28, -.3, -.46, 0, -.34, .3, -.46, .52, -.28, .2, .08, .34, .5]), _box(-.07, -.92, .07, -.38), _box(-.22, -.78, .22, -.64)]
+	return p
+
+
+static func _box(l: float, t: float, r: float, b: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(l, t), Vector2(r, t), Vector2(r, b), Vector2(l, b)])
+
+
+static func _oval(x: float, y: float, rx: float, ry: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in 20:
+		var a := TAU * i / 20.0
+		out.append(Vector2(x + cos(a) * rx, y + sin(a) * ry))
+	return out
+
+
+static func _shape(xy: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(0, xy.size(), 2):
+		out.append(Vector2(xy[i], xy[i + 1]))
+	return out
+
+
+# Bidak putih di keping gelap, bidak hitam di keping terang.
+static func coin(on: CanvasItem, type: int, white: bool, at: Vector2, r: float) -> void:
+	on.draw_circle(at + Vector2(0, r * .14), r, Color(0, 0, 0, 0.4), true, -1.0, true)
+	on.draw_circle(at, r, Color("4a3399") if white else Color("e3c58a"), true, -1.0, true)
+	on.draw_circle(at, r * .94, UI.GOLD, false, r * .12, true)
+	var shapes := parts(type)
+	on.draw_set_transform(at, 0.0, Vector2.ONE * r * .66)
+	for part in shapes: # garis tepi dulu; isinya menutupi bagian dalam
+		var closed: PackedVector2Array = part.duplicate()
+		closed.append(part[0])
+		on.draw_polyline(closed, Color("3b2405") if white else Color("ede9fe"), .2)
+	for part in shapes:
+		var colors := PackedColorArray()
+		for v in part:
+			var k := clampf((v.y + 1) / 2, 0, 1)
+			colors.append(Color.WHITE.lerp(Color("f0c56e"), k) if white else Color("7c69e6").lerp(Color("0e0a22"), k))
+		on.draw_polygon(part, colors)
+	on.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+class Coin extends Control:
+	var type := 1
+	var white := true
+
+	func _init(t: int, w: bool, size_px: float) -> void:
+		type = t
+		white = w
+		custom_minimum_size = Vector2(size_px, size_px)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		Widgets.coin(self, type, white, size / 2, minf(size.x, size.y) * .43)
+
+
+# Hasil makan: satu baris per pemain berisi keping yang direbut, jumlahnya, dan keunggulan poin.
+class Captured extends Control:
+	var count := [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]]
+	var lead := 0
+	var pop_row := -1
+	var pop_type := 0
+	var pop := 1.0
+
+	func _init() -> void:
+		custom_minimum_size.y = 92
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_taken(by_white: Array, by_black: Array, white_lead: int) -> void:
+		var next := [by_white, by_black]
+		pop_row = -1
+		for r in 2:
+			for t in range(1, 7):
+				if next[r][t] > count[r][t]:
+					pop_row = r
+					pop_type = t
+		count = next
+		lead = white_lead
+		if pop_row >= 0 and is_inside_tree():
+			pop = 0.0
+			create_tween().tween_property(self, "pop", 1.0, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		queue_redraw()
+
+	func _process(_delta: float) -> void:
+		if pop < 1.0:
+			queue_redraw()
+
+	func _write(at: Vector2, text: String, px: int, color: Color, centered := false) -> void:
+		var f := UI.bold()
+		if centered:
+			at.x -= f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
+
+	func _draw() -> void:
+		var h := size.y / 2
+		for r in 2:
+			var top := r * h + 2
+			var mid := r * h + h / 2
+			draw_style_box(UI.box(Color("b7791f", 0.85) if r == 0 else Color("4c3fb0", 0.85), 18), Rect2(0, top, size.x, h - 4))
+			_write(Vector2(12, mid + 5), UI.s("Putih", "White") if r == 0 else UI.s("Hitam", "Black"), 13, Color.WHITE)
+			var x := 76.0
+			var any := false
+			for t in range(5, 0, -1):
+				var n: int = count[r][t]
+				if n == 0:
+					continue
+				any = true
+				var grow := 1 + (1 - pop) * 1.2 if r == pop_row and t == pop_type else 1.0
+				Widgets.coin(self, t, r == 1, Vector2(x, mid), 15 * grow)
+				if n > 1:
+					draw_circle(Vector2(x + 13, mid + 9), 8, UI.RED, true, -1.0, true)
+					_write(Vector2(x + 13, mid + 13), str(n), 11, Color.WHITE, true)
+				x += 40
+			if not any:
+				_write(Vector2(64, mid + 4.5), UI.s("belum ada buruan", "no captures yet"), 12, Color(1, 1, 1, 0.6))
+			var points := lead if r == 0 else -lead
+			if points > 0:
+				draw_style_box(UI.box(UI.GOLD, 13), Rect2(size.x - 52, mid - 13, 44, 26))
+				_write(Vector2(size.x - 30, mid + 5), "+%d" % points, 14, Color("3b2405"), true)
+
+
+# Contoh tema: langit, papan miring kecil, dan cincin emas berdenyut bila terpilih.
+class Swatch extends Control:
+	var colors: Array
+	var title: String
+	var chosen := false
+
+	func _init(theme_colors: Array, name_text: String) -> void:
+		colors = theme_colors
+		title = name_text
+		custom_minimum_size.y = 104
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	func _process(_delta: float) -> void:
+		queue_redraw()
+
+	func _draw() -> void:
+		var wave := sin(Time.get_ticks_msec() / 1400.0 * TAU)
+		var area := Rect2(4, 4, size.x - 8, size.y - 8)
+		draw_style_box(UI.box(Color(colors[3]).lerp(Color(colors[4]), 0.5), 16, UI.GOLD if chosen else Color(1, 1, 1, 0.4), int(3.5 + wave) if chosen else 1), area)
+		var tilt := Transform2D(0.0, Vector2(size.x / 2, size.y * .42 + (wave * 3 if chosen else 0.0))) * Transform2D(0.0, Vector2(1, .62), 0.0, Vector2.ZERO) * Transform2D(PI / 4, Vector2.ZERO)
+		draw_set_transform_matrix(tilt)
+		var cell := 13.0
+		draw_rect(Rect2(-cell * 2 - 4, -cell * 2 - 4, cell * 4 + 8, cell * 4 + 8), Color(colors[2]))
+		for i in 16:
+			@warning_ignore("integer_division")
+			var y := i / 4
+			draw_rect(Rect2((i % 4 - 2) * cell, (y - 2) * cell, cell, cell), Color(colors[(y + i % 4) % 2]))
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+		var f := UI.bold()
+		draw_string(f, Vector2(0, size.y - 14), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color.WHITE)
