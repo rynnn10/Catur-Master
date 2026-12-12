@@ -18,6 +18,7 @@ const TEXT := Color("e8e4f8")
 static var english := false
 static var click := Callable() # bunyi klik
 static var _bold: Font
+static var _shine: ShaderMaterial
 
 
 # ponytail: dua bahasa ditulis berpasangan di tempat pakai; pindah ke berkas terjemahan bila jadi 3+
@@ -71,6 +72,14 @@ static func label(parent: Node, text: String, size: int, color := Color.WHITE, t
 # Judul bergradasi emas yang berkilau bergerak.
 static func shiny(parent: Node, text: String, size: int) -> Label:
 	var l := label(parent, text, size, Color.WHITE, true)
+	l.material = shine()
+	return l
+
+
+# Satu shader dan material dipakai semua judul; dikompilasi sekali saja.
+static func shine() -> ShaderMaterial:
+	if _shine:
+		return _shine
 	var shader := Shader.new()
 	shader.code = """shader_type canvas_item;
 varying vec2 at;
@@ -82,10 +91,9 @@ void fragment() {
 	if (COLOR.r > .5) COLOR.rgb = mix(c[i], c[min(i + 1, 5)], fract(x));
 }
 """
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	l.material = m
-	return l
+	_shine = ShaderMaterial.new()
+	_shine.shader = shader
+	return _shine
 
 
 static func style_button(b: Button, color: Color) -> void:

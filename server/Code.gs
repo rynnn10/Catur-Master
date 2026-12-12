@@ -37,6 +37,7 @@ function route(p) {
 
   var room = loadRoom(String(p.room || ""));
   if (p.action === "join") return join(room, id, name);
+  if (p.action === "watch") return view(room, "s"); // penonton: hanya membaca
   var me = room.ids.w === id ? "w" : room.ids.b === id ? "b" : fail("player");
   var now = Date.now();
 

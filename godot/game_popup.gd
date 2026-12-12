@@ -8,6 +8,7 @@ var card: PanelContainer
 var scroll: ScrollContainer
 var dim := 0.72
 var cancelable := true
+var instant := false # tampil tanpa animasi (saat tampilan disusun ulang)
 var on_close := Callable()
 var badge: Control
 
@@ -38,8 +39,10 @@ func _init(title: String, icon_name: String, accent: Color) -> void:
 func _ready() -> void:
 	$shade.color = Color(0, 0, 0, dim)
 	card.custom_minimum_size.x = get_viewport_rect().size.x * 0.9
-	card.modulate.a = 0.0
 	_fit()
+	if instant:
+		return
+	card.modulate.a = 0.0
 	await get_tree().process_frame
 	await get_tree().process_frame # tata letak harus sudah tetap sebelum dianimasikan
 	_animate()
@@ -78,6 +81,8 @@ func _fit() -> void:
 	var want := minf(body.get_combined_minimum_size().y, get_viewport_rect().size.y - rest - 40)
 	if absf(want - scroll.custom_minimum_size.y) > 0.5:
 		scroll.custom_minimum_size.y = want
+		card.reset_size()
+	elif card.size.y > card.get_combined_minimum_size().y + 1:
 		card.reset_size()
 
 

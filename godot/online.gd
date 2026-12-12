@@ -2,10 +2,15 @@ extends Node
 # Mabar lewat server Google Apps Script (server/Code.gs): room, keadaan berkala, papan skor.
 
 const POLL := 2.0
+const Lan := preload("res://lan.gd")
 
 var game # main.gd
 var room := "" # "" = tidak sedang mabar
 var server := ""
+var watching := false
+var lan: Node
+
+var _base := "" # server yang dipakai room sekarang: internet atau HP satu WiFi
 
 var _session := 0 # jawaban dari sesi lama diabaikan
 var _started := false
@@ -21,6 +26,8 @@ var _poll := Timer.new()
 func _ready() -> void:
 	var text := FileAccess.get_file_as_string("res://data/server.txt").strip_edges()
 	server = text if text.begins_with("http") else ""
+	lan = Lan.new()
+	add_child(lan)
 	_poll.one_shot = true
 	_poll.timeout.connect(_ask_state)
 	add_child(_poll)
@@ -33,12 +40,12 @@ static func explain(code: String) -> String:
 		"full":
 			return UI.s("Room sudah penuh.", "Room is full.")
 		"network":
-			return UI.s("Server tidak bisa dihubungi. Periksa internet.", "Cannot reach the server. Check your internet.")
+			return UI.s("Tidak bisa terhubung. Periksa internet atau WiFi.", "Cannot connect. Check your internet or WiFi.")
 	return UI.s("Server menolak: ", "Server refused: ") + code
 
 
 func _call(action: String, extra: String, done: Callable, failed: Callable) -> void:
-	_queue.append({"url": "%s?action=%s&id=%s&name=%s%s" % [server, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), extra],
+	_queue.append({"url": "%s?action=%s&id=%s&name=%s%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), extra],
 		"ticket": _session, "done": done, "failed": failed})
 	_next()
 
@@ -87,31 +94,66 @@ static func _field(hint: String, value: String, limit: int) -> LineEdit:
 
 
 func lobby() -> void:
-	if not _ready_server():
-		return
-	var popup := GamePopup.new(UI.s("Mabar Online", "Play Online"), "online", UI.SKY).message(UI.s("Tantang temanmu. Menang +30 skor.", "Challenge a friend. A win gives +30."))
+	game.show_popup(GamePopup.new(UI.s("Mabar", "Play Together"), "online", UI.SKY)
+		.message(UI.s("Lewat internet, atau satu WiFi tanpa internet.", "Over the internet, or the same WiFi without it."))
+		.button(UI.s("Buat room", "Create a room"), UI.GREEN, create_popup)
+		.button(UI.s("Gabung room", "Join a room"), UI.PURPLE, join_popup)
+		.button(UI.s("Batal", "Cancel"), UI.GREY))
+
+
+func _nick_field(popup: GamePopup) -> void:
 	var nick := _field(UI.s("Nama pemain", "Player name"), str(game.pref("nama", "")), 16)
-	var code := _field(UI.s("Kode room (5 angka)", "Room code (5 digits)"), "", 5)
-	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	nick.text_changed.connect(func(text): game.set_pref("nama", text.strip_edges()))
 	popup.body.add_child(nick)
-	popup.body.add_child(code)
-	popup.add_button(UI.s("Buat room baru", "Create a room"), UI.GREEN, func():
-		game.set_pref("nama", nick.text.strip_edges())
-		popup.close()
-		_enter("create", ""))
-	popup.add_button(UI.s("Gabung pakai kode", "Join with code"), UI.PURPLE, func():
-		if code.text.length() != 5 or not code.text.is_valid_int():
-			game.hint(UI.s("Isi 5 angka kode room.", "Enter the 5-digit room code."))
-			return
-		game.set_pref("nama", nick.text.strip_edges())
-		popup.close()
-		_enter("join", "&room=" + code.text))
-	popup.button(UI.s("Batal", "Cancel"), UI.GREY)
+
+
+func create_popup() -> void:
+	var popup := GamePopup.new(UI.s("Buat Room", "Create a Room"), "star", UI.GREEN)
+	_nick_field(popup)
+	popup.button(UI.s("Lewat internet", "Over the internet"), UI.GREEN, func():
+		if _ready_server():
+			_enter(server, "create", ""))
+	popup.button(UI.s("Satu WiFi", "Same WiFi"), UI.SKY, host_lan)
+	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
 	game.show_popup(popup)
 
 
-func _enter(action: String, extra: String) -> void:
+func join_popup() -> void:
+	var popup := GamePopup.new(UI.s("Gabung Room", "Join a Room"), "users", UI.PURPLE)
+	_nick_field(popup)
+	var code := _field(UI.s("Kode room / angka WiFi", "Room code / WiFi number"), "", 15)
+	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	popup.body.add_child(code)
+	popup.add_button(UI.s("Gabung lewat internet", "Join over the internet"), UI.PURPLE, func():
+		if code.text.length() != 5 or not code.text.is_valid_int():
+			game.hint(UI.s("Isi 5 angka kode room.", "Enter the 5-digit room code."))
+		elif _ready_server():
+			popup.close()
+			_enter(server, "join", "&room=" + code.text))
+	popup.add_button(UI.s("Gabung satu WiFi", "Join on the same WiFi"), UI.SKY, func():
+		var ip: String = Lan.resolve(code.text, Lan.addresses())
+		if ip == "":
+			game.hint(UI.s("Isi angka WiFi dari HP pembuat room.", "Enter the WiFi number shown on the host phone."))
+		else:
+			popup.close()
+			_enter("http://%s:%d/" % [ip, Lan.PORT], "join", "&room=LAN"))
+	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
+	game.show_popup(popup)
+
+
+func host_lan() -> void:
+	if Lan.addresses().is_empty():
+		game.hint(UI.s("Sambungkan ke WiFi atau hotspot dulu.", "Connect to WiFi or a hotspot first."))
+	elif not lan.start():
+		game.hint(UI.s("Room WiFi tidak bisa dibuat.", "Cannot host on this WiFi."))
+	else:
+		_enter("http://127.0.0.1:%d/" % Lan.PORT, "create", "")
+
+
+func _enter(base: String, action: String, extra: String) -> void:
 	_stop()
+	_base = base
+	watching = action == "watch"
 	game.hint(UI.s("Menghubungi server…", "Contacting server…"))
 	_call(action, extra, func(reply):
 		room = str(reply.get("room", ""))
@@ -119,15 +161,30 @@ func _enter(action: String, extra: String) -> void:
 		if reply.get("status") == "waiting":
 			_show_waiting()
 		_apply(reply)
-		_schedule(), func(error): game.hint(explain(error)))
+		_schedule(), func(error):
+		if error == "full" and action == "join":
+			_offer_watch(base, extra)
+		else:
+			game.hint(explain(error)))
+
+
+func _offer_watch(base: String, extra: String) -> void:
+	game.show_popup(GamePopup.new(UI.s("Room Penuh", "Room Is Full"), "users", UI.AMBER)
+		.message(UI.s("Dua pemain sudah duduk. Mau ikut menonton?", "Both seats are taken. Watch the game?"))
+		.button(UI.s("Ya, nonton", "Yes, watch"), UI.GREEN, func(): _enter(base, "watch", extra))
+		.button(UI.s("Batal", "Cancel"), UI.GREY))
 
 
 func _show_waiting() -> void:
-	var code := room
-	_waiting = GamePopup.new(UI.s("Menunggu Lawan", "Waiting for Opponent"), "online", UI.PURPLE).message(UI.s("Berikan kode ini ke temanmu:", "Give this code to your friend:"))
-	UI.shiny(_waiting.body, code, 46)
-	_waiting.add_button(UI.s("Kirim kode", "Send code"), UI.GREEN, func():
-		game.share_text(UI.s("Ayo mabar Catur Master! Kode room: ", "Play Catur Master with me! Room code: ") + code + "\n" + game.PAGE))
+	var local := _base.begins_with("http://127.0.0.1")
+	var code: String = " / ".join(PackedStringArray(Lan.addresses())) if local else room
+	_waiting = GamePopup.new(UI.s("Menunggu Lawan", "Waiting for Opponent"), "online", UI.PURPLE).message(
+		UI.s("Di HP lawan pilih Gabung room, ketik angka ini, lalu Gabung satu WiFi.", "On the other phone choose Join a room, type this, then Join on the same WiFi.") if local
+		else UI.s("Berikan kode ini ke temanmu:", "Give this code to your friend:"))
+	UI.shiny(_waiting.body, code, 30 if local else 46)
+	if not local:
+		_waiting.add_button(UI.s("Kirim kode", "Send code"), UI.GREEN, func():
+			game.share_text(UI.s("Ayo mabar Catur Master! Kode room: ", "Play Catur Master with me! Room code: ") + code + "\n" + game.PAGE))
 	_waiting.button(UI.s("Batalkan", "Cancel"), UI.GREY, leave)
 	_waiting.cancelable = false
 	game.show_popup(_waiting)
@@ -137,11 +194,14 @@ func _apply(reply: Dictionary) -> void:
 	var status := str(reply.get("status", ""))
 	if status == "waiting":
 		return
-	var me := 1 if reply.get("color") == "w" else -1
+	var me := -1 if reply.get("color") == "b" else 1 # penonton melihat dari sisi putih
 	if not _started:
 		_started = true
 		_waiting = null
-		game.open_online(me, str(reply.get("black" if me == 1 else "white", "")))
+		if watching:
+			game.open_watch(str(reply.get("white", "")), str(reply.get("black", "")))
+		else:
+			game.open_online(me, str(reply.get("black" if me == 1 else "white", "")))
 	var moves: Array = []
 	for m in reply.get("moves", []):
 		moves.append(int(m))
@@ -157,7 +217,7 @@ func _apply(reply: Dictionary) -> void:
 func _ask_state() -> void:
 	if room == "" or _paused:
 		return
-	_call("state", "&room=" + room, func(reply):
+	_call("watch" if watching else "state", "&room=" + room, func(reply):
 		_errors = 0
 		_apply(reply)
 		_schedule(), func(error):
@@ -201,13 +261,16 @@ func leave() -> void:
 	if room == "":
 		return
 	var leaving := room
+	var spectator := watching
 	_stop()
-	_call("leave", "&room=" + leaving, func(_r): pass, func(_e): pass)
+	if not spectator:
+		_call("leave", "&room=" + leaving, func(_r): pass, func(_e): pass)
 
 
 func _stop() -> void:
 	_session += 1
 	room = ""
+	watching = false
 	_started = false
 	_sending = false
 	_waiting = null

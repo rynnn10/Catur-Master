@@ -171,3 +171,95 @@ class Swatch extends Control:
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 		var f := UI.bold()
 		draw_string(f, Vector2(0, size.y - 14), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color.WHITE)
+
+
+# Judul timbul 3D; huruf A pada CATUR diganti kuda catur.
+class Title extends Control:
+	const PX := 50
+	var t := 0.0
+
+	func _init() -> void:
+		custom_minimum_size.y = PX * 2.25
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var f := UI.bold()
+		var words := ["C#TUR", "MASTER"]
+		var n := 0
+		for row in 2:
+			var total := 0.0
+			for ch in words[row]:
+				total += _width(f, ch)
+			var x := (size.x - total) / 2
+			for ch in words[row]:
+				var at := Vector2(x, PX * (0.92 + row * 1.08) + sin(t * 2.2 + n * 0.55) * 2.0)
+				if ch == "#":
+					_knight(at + Vector2(PX * .4, -PX * .36))
+				else:
+					draw_string_outline(f, at + Vector2(0, 7), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, PX, 10, Color("1a0f30"))
+					for d in range(7, 0, -1): # sisi timbul
+						draw_string(f, at + Vector2(0, d), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, PX, Color("5a2d0c"))
+					draw_string(f, at, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, PX, Color.WHITE)
+				x += _width(f, ch)
+				n += 1
+
+	func _width(f: Font, ch: String) -> float:
+		return PX * .8 if ch == "#" else f.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, PX).x + 2
+
+	func _knight(center: Vector2) -> void:
+		var shapes := Widgets.parts(Chess.N)
+		for layer in [[7, Color("1a0f30"), 1.14], [4, Color("5a2d0c"), 1.0], [2, Color("5a2d0c"), 1.0], [0, Color.WHITE, 1.0]]:
+			for part in shapes:
+				var moved := PackedVector2Array()
+				for v in part:
+					moved.append(center + Vector2(0, layer[0]) + v * layer[2] * PX * .44)
+				draw_colored_polygon(moved, layer[1])
+
+
+# Animasi pembuka: keping kuda jatuh berputar, cincin emas melebar, lalu memudar. Ketuk untuk lewati.
+class Intro extends Control:
+	var ring := 0.0
+
+	func _init() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func _ready() -> void:
+		var view := get_viewport_rect().size
+		var coin := Widgets.Coin.new(Chess.N, true, 150)
+		add_child(coin)
+		coin.size = Vector2(150, 150)
+		coin.pivot_offset = coin.size / 2
+		var home := (view - coin.size) / 2
+		coin.position = Vector2(home.x, -200)
+		coin.rotation = -TAU
+		var title := UI.shiny(self, "CATUR MASTER", 34)
+		title.autowrap_mode = TextServer.AUTOWRAP_OFF
+		title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		title.position = Vector2(0, home.y + 180)
+		title.size = Vector2(view.x, 50)
+		title.modulate.a = 0.0
+		var t := create_tween()
+		t.tween_property(coin, "position:y", home.y, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(coin, "rotation", 0.0, 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		t.tween_method(func(v: float):
+			ring = v
+			queue_redraw(), 0.0, 1.0, 0.45)
+		t.parallel().tween_property(title, "modulate:a", 1.0, 0.3)
+		t.parallel().tween_property(title, "position:y", home.y + 165, 0.3)
+		t.tween_interval(0.35)
+		t.tween_property(self, "modulate:a", 0.0, 0.3)
+		t.tween_callback(queue_free)
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.086, 0.078, 0.22))
+		if ring > 0 and ring < 1:
+			for i in 2:
+				draw_circle(size / 2, 80 + ring * (150 + i * 60), Color(UI.GOLD, (1 - ring) * (0.8 - i * 0.3)), false, 6 - i * 3, true)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			queue_free()
