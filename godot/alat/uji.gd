@@ -38,6 +38,9 @@ func play(app: Node, list: Array) -> void:
 
 
 func _ready() -> void:
+	var log_text := "## 2.3.0 (2026-12-20)\n• C\n\n## 2.2.10 (2026-12-14)\n• B\n\n## 2.2.9 (2026-12-13)\n• A\n"
+	var list: Array = preload("res://update.gd").missed(log_text, "2.2.9")
+	check(list.size() == 2 and list[0][0] == "2.3.0" and list[1][2] == "• B", "catatan semua versi yang terlewat")
 	var a := open_app("user://uji-a.cfg")
 	a.new_game(0)
 	play(a, [[52, 36], [12, 28]])

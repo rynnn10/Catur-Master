@@ -58,7 +58,7 @@ func _ready() -> void:
 		if arg.begins_with("hp="):
 			seat = arg.substr(3)
 			config_path = "user://catur-hp%s.cfg" % seat
-	DisplayServer.window_set_title("Catur Master" + (" - HP " + seat if seat else ""))
+	get_window().title = "Catur Master" + (" - HP " + seat if seat else "")
 	_load_prefs()
 	if seat and pref("nama", "") == "":
 		set_pref("nama", "HP " + seat)
@@ -253,7 +253,6 @@ func _build_menu() -> Control:
 	_nav(navs, "palette", UI.s("Tema", "Themes"), UI.GREEN, show_themes)
 	_nav(navs, "gear", UI.s("Setelan", "Settings"), UI.PURPLE, show_settings)
 	_nav(navs, "share", UI.s("Bagikan", "Share"), Color("c2410c"), func(): updater.share())
-	_nav(navs, "update", UI.s("Riwayat", "History"), UI.SKY, func(): updater.history())
 	_gap(l, 6)
 	UI.label(l, "© Riyan 2025  •  v" + Update.version(), 11, Color(1, 1, 1, 0.6))
 	return l.get_parent()
@@ -332,8 +331,9 @@ func _build_hud() -> Control:
 
 # tombol kecil dengan ikon di atas tulisan
 func _small(parent: Node, text: String, icon: String, color: Color, action: Callable) -> Button:
-	var b := UI.button(parent, text, icon, color, action)
-	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var b := UI.button(parent, text, color, action)
+	b.icon = UI.icon(icon)
+	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 	b.add_theme_constant_override("icon_max_width", 26)
@@ -414,7 +414,7 @@ func choose_level() -> void:
 	var icons := ["sparkle", "star", "flag", "swords", "trophy", "crown"]
 	var p := GamePopup.new(UI.s("Lawan Komputer", "Versus Computer"), "robot", UI.PINK)
 	var side: Array = [null]
-	side[0] = UI.button(p.body, _side_label(), "swap", UI.GREY, func():
+	side[0] = UI.button(p.body, _side_label(), UI.GREY, func():
 		_set_side(-player)
 		side[0].text = _side_label())
 	var tile_count := tiles.size()
@@ -425,7 +425,7 @@ func choose_level() -> void:
 			p.close()
 			new_game(CPU))
 	tiles.resize(tile_count) # ubin popup tidak ikut animasi menu
-	p.button(UI.s("Batal", "Cancel"), "", UI.GREY)
+	p.button(UI.s("Batal", "Cancel"), UI.GREY)
 	show_popup(p)
 
 
@@ -439,13 +439,13 @@ func _set_side(color: int) -> void:
 
 
 func show_game_menu() -> void:
-	var p := GamePopup.new(UI.s("Jeda Permainan", "Paused"), "menu", UI.BLUE).button(UI.s("Lanjut bermain", "Resume"), "play", UI.GREEN)
+	var p := GamePopup.new(UI.s("Jeda Permainan", "Paused"), "menu", UI.BLUE).button(UI.s("Lanjut bermain", "Resume"), UI.GREEN)
 	if mode != ONLINE:
-		p.button(UI.s("Mulai ulang", "Restart"), "undo", UI.ORANGE, func(): new_game(mode))
-		p.button(UI.s("Ganti warna", "Switch sides"), "swap", UI.PURPLE, swap_color)
-	p.button(UI.s("Setelan", "Settings"), "gear", UI.PINK, show_settings)
-	p.button(UI.s("Cara bermain", "How to play"), "book", UI.TEAL, show_guide)
-	p.button(UI.s("Menyerah", "Resign") if mode == ONLINE and not over else UI.s("Menu utama", "Main menu"), "home", UI.BLUE, leave_game)
+		p.button(UI.s("Mulai ulang", "Restart"), UI.ORANGE, func(): new_game(mode))
+		p.button(UI.s("Ganti warna", "Switch sides"), UI.PURPLE, swap_color)
+	p.button(UI.s("Setelan", "Settings"), UI.PINK, show_settings)
+	p.button(UI.s("Cara bermain", "How to play"), UI.TEAL, show_guide)
+	p.button(UI.s("Menyerah", "Resign") if mode == ONLINE and not over else UI.s("Menu utama", "Main menu"), UI.BLUE, leave_game)
 	show_popup(p)
 
 
@@ -455,8 +455,8 @@ func leave_game() -> void:
 		return
 	show_popup(GamePopup.new(UI.s("Menyerah?", "Resign?"), "flag", UI.RED)
 		.message(UI.s("Keluar sekarang dihitung kalah.", "Leaving now counts as a loss."))
-		.button(UI.s("Lanjut bertarung", "Keep fighting"), "swords", UI.GREEN)
-		.button(UI.s("Ya, menyerah", "Yes, resign"), "flag", UI.RED, show_menu))
+		.button(UI.s("Lanjut bertarung", "Keep fighting"), UI.GREEN)
+		.button(UI.s("Ya, menyerah", "Yes, resign"), UI.RED, show_menu))
 
 
 func swap_color() -> void:
@@ -468,8 +468,8 @@ func swap_color() -> void:
 		return
 	show_popup(GamePopup.new(UI.s("Tukar Pasukan?", "Swap Armies?"), "swap", UI.PURPLE)
 		.message(UI.s("Ganti warna akan memulai ulang permainan ini.", "Switching sides restarts this game."))
-		.button(UI.s("Ya, tukar!", "Yes, swap!"), "swap", UI.PURPLE, flip)
-		.button(UI.s("Batal", "Cancel"), "", UI.GREY))
+		.button(UI.s("Ya, tukar!", "Yes, swap!"), UI.PURPLE, flip)
+		.button(UI.s("Batal", "Cancel"), UI.GREY))
 
 
 # ---------- tema ----------
@@ -495,7 +495,7 @@ func show_themes() -> void:
 		swatch.mouse_filter = Control.MOUSE_FILTER_PASS
 		swatches.append(swatch)
 		grid.add_child(swatch)
-	p.button(UI.s("Pakai tema ini", "Use this theme"), "check", UI.GREEN)
+	p.button(UI.s("Pakai tema ini", "Use this theme"), UI.GREEN)
 	show_popup(p)
 
 
@@ -516,12 +516,17 @@ static func _volume_label(text: String, percent: int) -> String:
 func _slider(parent: Node, icon: String, title: String, key: String, value: int, color: Color) -> void:
 	var box := UI.section(parent, icon, _volume_label(title, value), color)
 	var heading: Label = box.get_child(0).get_node("heading")
+	var badge: PanelContainer = box.get_child(0).get_child(0)
+	var picture: TextureRect = badge.get_child(0)
+	var show_state := func(v: int): picture.texture = UI.icon(icon if v > 0 else icon + "_off")
+	show_state.call(value)
 	var bar := HSlider.new()
 	bar.max_value = 100
 	bar.value = value
 	bar.custom_minimum_size.y = 34
 	bar.value_changed.connect(func(v: float):
 		heading.text = _volume_label(title, int(v))
+		show_state.call(int(v))
 		set_pref(key, int(v))
 		sound.levels(music_percent(), effect_percent())
 		sound.music(true)) # supaya perubahan langsung terdengar
@@ -529,6 +534,15 @@ func _slider(parent: Node, icon: String, title: String, key: String, value: int,
 		if key == "efek":
 			sound.fx("promote"))
 	box.add_child(bar)
+	badge.mouse_filter = Control.MOUSE_FILTER_PASS
+	UI.pressable(badge, func(): # ketuk ikon: mati / hidup lagi
+		if bar.value > 0:
+			set_pref(key + "_lalu", int(bar.value))
+			bar.value = 0
+		else:
+			bar.value = pref(key + "_lalu", 70 if key == "musik" else 100)
+		if key == "efek":
+			sound.fx("promote"))
 
 
 # deretan pilihan; yang aktif berwarna terang dan bertanda centang
@@ -540,15 +554,12 @@ func _choices(parent: Node, icon: String, title: String, color: Color, names: Ar
 	var buttons: Array = []
 	var mark := func(b: Button, on: bool):
 		UI.style_button(b, color if on else UI.GREY)
-		b.icon = UI.icon("check") if on else null
 	for i in names.size():
-		var b := UI.button(grid, names[i], "", UI.GREY, func():
+		var b := UI.button(grid, names[i], UI.GREY, func():
 			for k in buttons.size():
 				mark.call(buttons[k], k == i)
 			chosen.call(i))
 		b.add_theme_font_size_override("font_size", 13)
-		b.add_theme_constant_override("icon_max_width", 16)
-		b.expand_icon = true
 		buttons.append(b)
 		mark.call(b, i == current)
 
@@ -574,7 +585,8 @@ func show_settings() -> void:
 		if on:
 			buzz(60))
 	p.body.add_child(vibrate)
-	p.button(UI.s("Selesai", "Done"), "check", UI.GREEN)
+	UI.button(p.body, UI.s("Riwayat update", "Update history"), UI.SKY, func(): updater.history())
+	p.button(UI.s("Selesai", "Done"), UI.GREEN)
 	p.on_close = func():
 		if not playing or over:
 			sound.music(false)
@@ -630,7 +642,7 @@ func show_guide() -> void:
 	UI.section(p.body, "handshake", UI.s("Seri", "Draws"), UI.GREY, UI.s("Pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah.", "Stalemate, insufficient material, threefold repetition, or 50 moves."))
 	UI.section(p.body, "crown", UI.s("Tips juara", "Winning tips"), UI.PINK, UI.s("• Kuasai kotak tengah\n• Keluarkan kuda dan gajah lebih awal\n• Amankan raja dengan rokade",
 		"• Control the centre\n• Develop knights and bishops early\n• Castle to protect your king"))
-	p.button(UI.s("Siap bertanding!", "Ready to play!"), "play", UI.GREEN)
+	p.button(UI.s("Siap bertanding!", "Ready to play!"), UI.GREEN)
 	show_popup(p)
 
 
@@ -833,7 +845,7 @@ func tap_square(square: int) -> void:
 			var choice: int = matches[i]
 			var line := UI.row(p.body, 8)
 			line.add_child(Widgets.Coin.new(Chess.promo_of(choice), current().turn == 1, 42))
-			UI.button(line, names[i], "", colors[i], func():
+			UI.button(line, names[i], colors[i], func():
 				p.close()
 				commit(choice))
 		show_popup(p)
@@ -944,13 +956,13 @@ func celebrate(title: String, message: String, won: bool, decided: bool) -> void
 	var p := GamePopup.new(title, "handshake" if not decided else "trophy" if won else "flag", UI.AMBER if won else UI.RED if decided else UI.SKY) \
 		.message(message + "\n" + str(full_moves) + UI.s(" langkah dimainkan.", " moves played."))
 	if mode == ONLINE:
-		p.button(UI.s("Lihat papan skor", "Leaderboard"), "trophy", UI.GREEN, func():
+		p.button(UI.s("Lihat papan skor", "Leaderboard"), UI.GREEN, func():
 			show_menu()
 			online.leaderboard())
 	else:
-		p.button(UI.s("Main lagi", "Play again"), "play", UI.GREEN, func(): new_game(mode))
-	p.button(UI.s("Bagikan hasil", "Share result"), "share", UI.PURPLE, func(): share_text("Catur Master: %s %s" % [title, message]))
-	p.button(UI.s("Menu utama", "Main menu"), "home", UI.BLUE, show_menu)
+		p.button(UI.s("Main lagi", "Play again"), UI.GREEN, func(): new_game(mode))
+	p.button(UI.s("Bagikan hasil", "Share result"), UI.PURPLE, func(): share_text("Catur Master: %s %s" % [title, message]))
+	p.button(UI.s("Menu utama", "Main menu"), UI.BLUE, show_menu)
 	show_popup(p)
 
 
@@ -1016,8 +1028,8 @@ func confirm_exit() -> void:
 	hint_panel.hide()
 	show_popup(GamePopup.new(UI.s("Mau Keluar?", "Leaving?"), "exit", UI.RED)
 		.message(UI.s("Papan catur akan merindukanmu.\nPermainan yang belum selesai tetap tersimpan.", "The board will miss you.\nUnfinished games stay saved."))
-		.button(UI.s("Lanjut main", "Keep playing"), "play", UI.GREEN)
-		.button(UI.s("Ya, keluar", "Yes, exit"), "exit", UI.RED, func(): get_tree().quit()))
+		.button(UI.s("Lanjut main", "Keep playing"), UI.GREEN)
+		.button(UI.s("Ya, keluar", "Yes, exit"), UI.RED, func(): get_tree().quit()))
 
 
 func _unhandled_input(event: InputEvent) -> void:

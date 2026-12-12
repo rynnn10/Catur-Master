@@ -103,7 +103,7 @@ static func style_button(b: Button, color: Color) -> void:
 		b.add_theme_stylebox_override(state, face)
 
 
-static func button(parent: Node, text: String, icon_name: String, color: Color, action: Callable) -> Button:
+static func button(parent: Node, text: String, color: Color, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	style_button(b, color)
@@ -112,12 +112,6 @@ static func button(parent: Node, text: String, icon_name: String, color: Color, 
 	b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
 	b.add_theme_constant_override("shadow_offset_y", 2)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if icon_name != "":
-		b.icon = icon(icon_name)
-		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 24)
-		b.add_theme_constant_override("h_separation", 12)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.pressed.connect(func():
 		if click.is_valid():
 			click.call()

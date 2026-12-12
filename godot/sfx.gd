@@ -2,6 +2,7 @@ extends Node
 # Musik + klip dari audio/, efek pendek dan 4 lagu disintesis langsung.
 
 const RATE := 22050
+const MUSIC_BOOST := 4.0 # dB
 
 var _effects := {}
 var _fx_player := AudioStreamPlayer.new()
@@ -221,6 +222,6 @@ func music(play: bool) -> void:
 func levels(music_percent: int, effect_percent: int) -> void:
 	_music_level = music_percent / 100.0
 	_effect_level = effect_percent / 100.0
-	_music.volume_db = _db(_music_level)
+	_music.volume_db = _db(_music_level) + MUSIC_BOOST
 	if _effect_level <= 0:
 		silence_clips()

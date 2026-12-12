@@ -9,6 +9,7 @@ var scroll: ScrollContainer
 var dim := 0.72
 var cancelable := true
 var on_close := Callable()
+var badge: Control
 
 
 func _init(title: String, icon_name: String, accent: Color) -> void:
@@ -20,14 +21,10 @@ func _init(title: String, icon_name: String, accent: Color) -> void:
 		if cancelable and e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			close())
 	add_child(shade)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	card = UI.panel(center, UI.box(accent.lerp(Color("1b1038"), 0.75), 26, accent.lightened(0.35), 2, 18))
+	card = UI.panel(self, UI.box(accent.lerp(Color("1b1038"), 0.75), 26, accent.lightened(0.35), 2, 18))
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := UI.column(card, 10)
-	UI.badge(v, icon_name, accent, 62)
+	badge = UI.badge(v, icon_name, accent, 62)
 	UI.shiny(v, title, 22)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -41,13 +38,38 @@ func _init(title: String, icon_name: String, accent: Color) -> void:
 func _ready() -> void:
 	$shade.color = Color(0, 0, 0, dim)
 	card.custom_minimum_size.x = get_viewport_rect().size.x * 0.9
+	card.modulate.a = 0.0
 	_fit()
 	await get_tree().process_frame
-	UI.pop_in(card)
+	await get_tree().process_frame # tata letak harus sudah tetap sebelum dianimasikan
+	_animate()
 
 
 func _process(_delta: float) -> void:
 	_fit()
+	card.position = ((size - card.size) / 2).floor()
+
+
+# kartu memantul, lencana berputar, tombol meluncur bergantian
+func _animate() -> void:
+	card.pivot_offset = card.size / 2
+	card.scale = Vector2(0.7, 0.7)
+	var t := create_tween().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(card, "scale", Vector2.ONE, 0.32)
+	t.tween_property(card, "modulate:a", 1.0, 0.2)
+	badge.pivot_offset = badge.size / 2
+	badge.scale = Vector2.ZERO
+	badge.rotation = -PI
+	t.tween_property(badge, "scale", Vector2.ONE, 0.5).set_delay(0.12)
+	t.tween_property(badge, "rotation", 0.0, 0.5).set_delay(0.12)
+	var i := 0
+	for b in actions.get_children():
+		var x: float = b.position.x
+		b.position.x = x + 80
+		b.modulate.a = 0.0
+		t.tween_property(b, "position:x", x, 0.3).set_delay(0.16 + i * 0.08)
+		t.tween_property(b, "modulate:a", 1.0, 0.25).set_delay(0.16 + i * 0.08)
+		i += 1
 
 
 # tinggi isi mengikuti konten, menyusut bila layar penuh
@@ -65,8 +87,8 @@ func message(text: String) -> GamePopup:
 
 
 # Tombol di bawah popup; popup ditutup lalu aksi dijalankan.
-func button(text: String, icon_name: String, color: Color, action := Callable()) -> GamePopup:
-	UI.button(actions, text, icon_name, color, func():
+func button(text: String, color: Color, action := Callable()) -> GamePopup:
+	UI.button(actions, text, color, func():
 		close()
 		if action.is_valid():
 			action.call())
@@ -74,8 +96,8 @@ func button(text: String, icon_name: String, color: Color, action := Callable())
 
 
 # Tombol yang tidak menutup popup.
-func add_button(text: String, icon_name: String, color: Color, action: Callable) -> Button:
-	return UI.button(actions, text, icon_name, color, action)
+func add_button(text: String, color: Color, action: Callable) -> Button:
+	return UI.button(actions, text, color, action)
 
 
 func close() -> void:

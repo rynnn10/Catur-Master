@@ -72,7 +72,7 @@ func _ready_server() -> bool:
 		return true
 	game.show_popup(GamePopup.new(UI.s("Mabar Belum Aktif", "Online Not Set Up"), "online", UI.SKY)
 		.message(UI.s("Server mabar belum dipasang pada versi ini.", "This build has no multiplayer server yet."))
-		.button("OK", "", UI.GREY))
+		.button("OK", UI.GREY))
 	return false
 
 
@@ -95,18 +95,18 @@ func lobby() -> void:
 	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	popup.body.add_child(nick)
 	popup.body.add_child(code)
-	popup.add_button(UI.s("Buat room baru", "Create a room"), "sparkle", UI.GREEN, func():
+	popup.add_button(UI.s("Buat room baru", "Create a room"), UI.GREEN, func():
 		game.set_pref("nama", nick.text.strip_edges())
 		popup.close()
 		_enter("create", ""))
-	popup.add_button(UI.s("Gabung pakai kode", "Join with code"), "swords", UI.PURPLE, func():
+	popup.add_button(UI.s("Gabung pakai kode", "Join with code"), UI.PURPLE, func():
 		if code.text.length() != 5 or not code.text.is_valid_int():
 			game.hint(UI.s("Isi 5 angka kode room.", "Enter the 5-digit room code."))
 			return
 		game.set_pref("nama", nick.text.strip_edges())
 		popup.close()
 		_enter("join", "&room=" + code.text))
-	popup.button(UI.s("Batal", "Cancel"), "", UI.GREY)
+	popup.button(UI.s("Batal", "Cancel"), UI.GREY)
 	game.show_popup(popup)
 
 
@@ -126,9 +126,9 @@ func _show_waiting() -> void:
 	var code := room
 	_waiting = GamePopup.new(UI.s("Menunggu Lawan", "Waiting for Opponent"), "online", UI.PURPLE).message(UI.s("Berikan kode ini ke temanmu:", "Give this code to your friend:"))
 	UI.shiny(_waiting.body, code, 46)
-	_waiting.add_button(UI.s("Kirim kode", "Send code"), "share", UI.GREEN, func():
+	_waiting.add_button(UI.s("Kirim kode", "Send code"), UI.GREEN, func():
 		game.share_text(UI.s("Ayo mabar Catur Master! Kode room: ", "Play Catur Master with me! Room code: ") + code + "\n" + game.PAGE))
-	_waiting.button(UI.s("Batalkan", "Cancel"), "", UI.GREY, leave)
+	_waiting.button(UI.s("Batalkan", "Cancel"), UI.GREY, leave)
 	_waiting.cancelable = false
 	game.show_popup(_waiting)
 
@@ -234,5 +234,5 @@ func leaderboard() -> void:
 			UI.section(popup.body, "crown" if rank <= 3 else "star",
 				"#%d  %s%s" % [rank, p.get("n", ""), UI.s("  (kamu)", "  (you)") if p.get("me", false) else ""], color,
 				UI.s("%d poin  •  menang %d  seri %d  kalah %d", "%d pts  •  wins %d  draws %d  losses %d") % [p.get("s", 0), p.get("w", 0), p.get("d", 0), p.get("l", 0)])
-		popup.button(UI.s("Tutup", "Close"), "", UI.GREY)
+		popup.button(UI.s("Tutup", "Close"), UI.GREY)
 		game.show_popup(popup), func(error): game.hint(explain(error)))

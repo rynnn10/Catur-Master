@@ -38,19 +38,34 @@ static func tag_from(location: String) -> String:
 
 # ---------- riwayat ----------
 
+# "## 2.2.9 (2026-12-12)\n• ..." per versi -> [[versi, tanggal, isi]]
+static func entries(text: String) -> Array:
+	var out: Array = []
+	for block in ("\n" + text.replace("\r", "")).split("\n## ", false):
+		var lines := block.strip_edges().split("\n", true, 1)
+		if lines.is_empty() or lines[0] == "":
+			continue
+		var head := lines[0].split(" (")
+		out.append([head[0], head[1].trim_suffix(")") if head.size() > 1 else "", lines[1].strip_edges() if lines.size() > 1 else ""])
+	return out
+
+
+# Hanya versi yang lebih baru dari yang terpasang: yang dilewati pun ikut tampil.
+static func missed(text: String, current: String) -> Array:
+	return entries(text).filter(func(e): return newer(e[0], current))
+
+
+static func _entry_title(e: Array) -> String:
+	return UI.s("Versi ", "Version ") + e[0] + ("  •  " + UI.date(e[1]) if e[1] != "" else "")
+
 func history() -> void:
 	var popup := GamePopup.new(UI.s("Jejak Pembaruan", "Update History"), "update", UI.SKY).message(UI.s("Versi terpasang: v", "Installed version: v") + version())
 	var colors := [UI.ORANGE, UI.SKY, UI.PURPLE, UI.GREEN, UI.PINK]
 	var i := 0
-	var text := FileAccess.get_file_as_string("res://data/riwayat.txt").replace("\r", "")
-	for block in ("\n" + text).split("\n## ", false):
-		var lines := block.strip_edges().split("\n", true, 1)
-		var head := lines[0].split(" (")
-		var when := "  •  " + UI.date(head[1].trim_suffix(")")) if head.size() > 1 else ""
-		UI.section(popup.body, "check" if head[0] == version() else "rocket" if i == 0 else "box",
-			UI.s("Versi ", "Version ") + head[0] + when, colors[i % colors.size()], lines[1].strip_edges() if lines.size() > 1 else "")
+	for e in entries(FileAccess.get_file_as_string("res://data/riwayat.txt")):
+		UI.section(popup.body, "check" if e[0] == version() else "rocket" if i == 0 else "box", _entry_title(e), colors[i % colors.size()], e[2])
 		i += 1
-	popup.button(UI.s("Tutup", "Close"), "", UI.GREY)
+	popup.button(UI.s("Tutup", "Close"), UI.GREY)
 	game.show_popup(popup)
 
 
@@ -59,10 +74,10 @@ func history() -> void:
 func share() -> void:
 	game.show_popup(GamePopup.new(UI.s("Ajak Temanmu!", "Invite Friends!"), "share", UI.GREEN)
 		.message(UI.s("Sebarkan Catur Master dan cari lawan tangguh.", "Spread Catur Master and find worthy rivals."))
-		.button(UI.s("Kirim file APK", "Send APK file"), "update", UI.GREEN, _share_apk)
-		.button(UI.s("Bagikan tautan unduhan", "Share download link"), "share", UI.SKY,
+		.button(UI.s("Kirim file APK", "Send APK file"), UI.GREEN, _share_apk)
+		.button(UI.s("Bagikan tautan unduhan", "Share download link"), UI.SKY,
 			func(): share_text(UI.s("Main Catur Master 3D! Unduh di sini: ", "Play Catur Master 3D! Download: ") + PAGE))
-		.button(UI.s("Batal", "Cancel"), "", UI.GREY))
+		.button(UI.s("Batal", "Cancel"), UI.GREY))
 
 
 static func _activity():
@@ -159,16 +174,24 @@ func check() -> void:
 	http.request(PAGE, ["User-Agent: CaturMaster"])
 
 
-func _notes(tag: String) -> void:
+# riwayat.txt berisi semua versi; rilis lama hanya punya catatan.txt (versi terakhir saja)
+func _notes(tag: String, file := "riwayat.txt") -> void:
 	var http := _request(8, func(_result, code, _headers, body):
-		_offer(tag, body.get_string_from_utf8().strip_edges() if code == 200 else ""))
+		var text: String = body.get_string_from_utf8().strip_edges() if code == 200 else ""
+		if file == "catatan.txt":
+			_offer(tag, [[tag, "", "• " + text]])
+		elif missed(text, version()).is_empty():
+			_notes(tag, "catatan.txt")
+		else:
+			_offer(tag, missed(text, version())))
 	http.timeout = 15
-	http.request(DOWNLOADS + "v" + tag + "/catatan.txt", ["User-Agent: CaturMaster"])
+	http.request(DOWNLOADS + "v" + tag + "/" + file, ["User-Agent: CaturMaster"])
 
 
-func _offer(tag: String, notes: String) -> void:
+func _offer(tag: String, list: Array) -> void:
 	_popup = GamePopup.new(UI.s("Versi Baru!", "New Version!"), "update", UI.GREEN).message("v%s  ➜  v%s" % [version(), tag])
-	UI.section(_popup.body, "gift", UI.s("Yang baru", "What is new"), UI.GREEN, "• " + notes)
+	for e in list:
+		UI.section(_popup.body, "gift", _entry_title(e), UI.GREEN, e[2])
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size.y = 22
 	_bar.visible = false
@@ -178,7 +201,7 @@ func _offer(tag: String, notes: String) -> void:
 	var popup := _popup
 	var ready_file := [false]
 	var go: Array = [null, null]
-	go[0] = popup.add_button(UI.s("Update sekarang", "Update now"), "update", UI.GREEN, func():
+	go[0] = popup.add_button(UI.s("Update sekarang", "Update now"), UI.GREEN, func():
 		if ready_file[0]:
 			_install()
 			return
@@ -196,7 +219,7 @@ func _offer(tag: String, notes: String) -> void:
 				ready_file[0] = true
 				go[0].text = UI.s("Pasang", "Install")
 				_install()))
-	go[1] = popup.add_button(UI.s("Nanti saja", "Later"), "", UI.GREY, popup.close)
+	go[1] = popup.add_button(UI.s("Nanti saja", "Later"), UI.GREY, popup.close)
 	game.show_popup(popup)
 
 
