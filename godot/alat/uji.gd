@@ -50,16 +50,27 @@ func lan(a: Node, b: Node) -> void:
 	check(await until(func(): return b.playing and a.playing, 10), "gabung satu WiFi")
 	play(a, [[52, 36]])
 	check(await until(func(): return b.moves.size() == 1, 10), "langkah WiFi sampai")
+	var sent := Time.get_ticks_msec()
 	play(b, [[12, 28]])
-	check(await until(func(): return a.moves.size() == 2, 10), "balasan WiFi sampai")
-	var scanner: Node = a.online.Lan.Scanner.new(func(_ip): pass)
-	c.add_child(scanner)
-	check(await until(func(): return not scanner._rooms.is_empty(), 10), "room WiFi ditemukan sendiri")
-	scanner.queue_free()
+	while a.moves.size() < 2 and Time.get_ticks_msec() - sent < 5000:
+		await get_tree().process_frame
+	var delay := Time.get_ticks_msec() - sent
+	check(delay < 600, "balasan WiFi sampai dalam %d ms" % delay)
+	b.online.send_chat(1, "halo")
+	check(await until(func(): return is_instance_valid(a.bubbles[1]), 10), "pesan dan emot sampai")
+	# langkah lewat Firebase diterapkan dulu, server yang tertinggal tidak memundurkannya
+	b.online._on_fire("put", {"path": "/m/k2", "data": float(Chess.move(62, 45))})
+	check(b.moves.size() == 3, "langkah dari Firebase diterapkan")
+	b.online._on_fire("put", {"path": "/", "data": {"m": {"k9": 1.0}, "c": {"k77": "0|w|cepat"}}})
+	check(b.moves.size() == 3 and is_instance_valid(b.bubbles[0]), "pesan dari Firebase tampil")
+	await get_tree().create_timer(1.0).timeout
+	check(b.moves.size() == 3, "server yang tertinggal tidak memundurkan")
+	play(a, [[62, 45]])
+	check(await until(func(): return a.moves == b.moves, 10), "langkah ketiga sampai")
 	c.online._enter(address, "join", "&room=LAN")
 	check(await until(func(): return is_instance_valid(c.popup), 10), "room penuh menawarkan nonton")
 	c.online._enter(address, "watch", "&room=LAN")
-	check(await until(func(): return c.playing and c.watching and c.moves.size() == 2, 10), "penonton melihat permainan")
+	check(await until(func(): return c.playing and c.watching and c.moves.size() == 3, 10), "penonton melihat permainan")
 	c.tap_square(62)
 	check(c.selected == -1, "penonton tidak bisa jalan")
 	b.show_menu()

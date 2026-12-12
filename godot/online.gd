@@ -3,6 +3,8 @@ extends Node
 
 const POLL := 2.0
 const Lan := preload("res://lan.gd")
+const Fire := preload("res://fire.gd")
+const LAN_POLL := 0.2 # satu WiFi: tanya sesering mungkin, jaringannya dekat
 
 var game # main.gd
 var room := "" # "" = tidak sedang mabar
@@ -16,6 +18,13 @@ var _session := 0 # jawaban dari sesi lama diabaikan
 var _started := false
 var _sending := false
 var _paused := false
+var opponent_id := "" # ID teman lawan, untuk mengunjungi profilnya
+var _color := "w"
+var _seen := {} # pesan yang sudah tampil
+var _fire_in: Fire
+var _fire_out: Fire
+var _fire_moves := {} # nomor langkah -> langkah, dari Firebase
+var _ahead_until := 0 # sampai kapan server boleh tertinggal dari Firebase
 var _errors := 0
 var _waiting: GamePopup
 var _queue: Array = [] # satu antrean: urutan terjaga
@@ -45,7 +54,7 @@ static func explain(code: String) -> String:
 
 
 func _call(action: String, extra: String, done: Callable, failed: Callable) -> void:
-	_queue.append({"url": "%s?action=%s&id=%s&name=%s%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), extra],
+	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), extra],
 		"ticket": _session, "done": done, "failed": failed})
 	_next()
 
@@ -94,22 +103,38 @@ func api(action: String, params: Dictionary, done: Callable, tries := 3) -> void
 	var parts := PackedStringArray()
 	for key in query:
 		parts.append(key + "=" + str(query[key]).uri_encode())
-	var http := HTTPRequest.new()
-	http.timeout = 25
-	add_child(http)
-	http.request_completed.connect(func(result, code, _headers, body):
-		http.queue_free()
-		var reply = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+	var post := params.has("foto") # terlalu panjang untuk alamat GET
+	var finish := func(reply):
 		if reply is Dictionary:
 			done.call(reply)
 		elif tries > 1:
-			print("server: hasil=%d http=%d, diulang" % [result, code])
 			get_tree().create_timer(1.0).timeout.connect(api.bind(action, params, done, tries - 1))
 		else:
-			done.call({"ok": false, "error": "network"}))
-	if http.request(server + "?" + "&".join(parts)) != OK:
+			done.call({"ok": false, "error": "network"})
+	_http(server if post else server + "?" + "&".join(parts), "&".join(parts) if post else "", finish)
+
+
+# Jawaban POST Apps Script berupa pengalihan yang harus diambil dengan GET.
+func _http(url: String, post: String, done: Callable) -> void:
+	var http := HTTPRequest.new()
+	http.timeout = 25
+	http.max_redirects = 0 if post != "" else 8
+	add_child(http)
+	http.request_completed.connect(func(result, code, headers, body):
 		http.queue_free()
-		done.call({"ok": false, "error": "network"})
+		if post != "" and code in [301, 302, 303]:
+			for header in headers:
+				if header.to_lower().begins_with("location:"):
+					_http(header.substr(9).strip_edges(), "", done)
+					return
+		var reply = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+		if not reply is Dictionary:
+			print("server: hasil=%d http=%d" % [result, code])
+		done.call(reply))
+	var error := http.request(url) if post == "" else http.request(url, ["Content-Type: application/x-www-form-urlencoded"], HTTPClient.METHOD_POST, post)
+	if error != OK:
+		http.queue_free()
+		done.call(null)
 
 
 func _ready_server() -> bool:
@@ -159,12 +184,8 @@ func create_popup() -> void:
 func join_popup() -> void:
 	var popup := GamePopup.new(UI.s("Gabung Room", "Join a Room"), "users", UI.PURPLE)
 	_nick_field(popup)
-	UI.label(popup.body, UI.s("Room di WiFi ini", "Rooms on this WiFi"), 14, UI.GOLD, true)
-	popup.body.add_child(Lan.Scanner.new(func(ip: String):
-		popup.close()
-		_enter("http://%s:%d/" % [ip, Lan.PORT], "join", "&room=LAN")))
-	var code := _field(UI.s("Kode room / angka WiFi", "Room code / WiFi number"), "", 15)
-	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	var code := _field(UI.s("Kode room (5 angka)", "Room code (5 digits)"), "", 5)
+	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	popup.body.add_child(code)
 	popup.add_button(UI.s("Gabung lewat internet", "Join over the internet"), UI.PURPLE, func():
 		if code.text.length() != 5 or not code.text.is_valid_int():
@@ -172,14 +193,34 @@ func join_popup() -> void:
 		elif _ready_server():
 			popup.close()
 			_enter(server, "join", "&room=" + code.text))
-	popup.add_button(UI.s("Gabung satu WiFi", "Join on the same WiFi"), UI.SKY, func():
-		var ip: String = Lan.resolve(code.text, Lan.addresses())
-		if ip == "":
-			game.hint(UI.s("Isi angka WiFi dari HP pembuat room.", "Enter the WiFi number shown on the host phone."))
-		else:
-			popup.close()
-			_enter("http://%s:%d/" % [ip, Lan.PORT], "join", "&room=LAN"))
+	popup.button(UI.s("Gabung satu WiFi", "Join on the same WiFi"), UI.SKY, scan_popup)
 	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
+	game.show_popup(popup)
+
+
+func _join_lan(ip: String) -> void:
+	game.dismiss()
+	_enter("http://%s:%d/" % [ip, Lan.PORT], "join", "&room=LAN")
+
+
+func scan_popup() -> void:
+	var popup := GamePopup.new(UI.s("Cari Room WiFi", "Find WiFi Rooms"), "online", UI.SKY)
+	var radar := Widgets.Radar.new()
+	popup.body.add_child(radar)
+	var scanner := Lan.Scanner.new(_join_lan)
+	radar.scanner = scanner
+	popup.body.add_child(scanner)
+	UI.label(popup.body, UI.s("Tidak muncul? Ketik angka dari HP pembuat room.", "Not listed? Type the number shown on the host."), 13, UI.TEXT)
+	var address := _field(UI.s("Angka WiFi", "WiFi number"), "", 15)
+	address.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	popup.body.add_child(address)
+	popup.add_button(UI.s("Sambungkan", "Connect"), UI.SKY, func():
+		var ip: String = Lan.resolve(address.text, Lan.addresses())
+		if ip == "":
+			game.hint(UI.s("Angkanya belum benar.", "That number is not valid."))
+		else:
+			_join_lan(ip))
+	popup.button(UI.s("Kembali", "Back"), UI.GREY, join_popup)
 	game.show_popup(popup)
 
 
@@ -202,6 +243,7 @@ func _enter(base: String, action: String, extra: String) -> void:
 		_errors = 0
 		if reply.get("status") == "waiting":
 			_show_waiting()
+		_fire_start(action == "create")
 		_apply(reply)
 		_schedule(), func(error):
 		if error == "full" and action == "join":
@@ -236,6 +278,15 @@ func _apply(reply: Dictionary) -> void:
 	var status := str(reply.get("status", ""))
 	if status == "waiting":
 		return
+	_color = str(reply.get("color", "w"))
+	opponent_id = str(reply.get("bc" if _color == "w" else "wc", ""))
+	var chat = reply.get("chat", [])
+	if chat is Array:
+		for c in chat:
+			if c is Dictionary and not _seen.has(str(c.get("k"))):
+				_seen[str(c.get("k"))] = true
+				if _started:
+					game.show_chat(str(c.get("c")) == "w", int(c.get("e", -1)), str(c.get("t", "")))
 	var me := -1 if reply.get("color") == "b" else 1 # penonton melihat dari sisi putih
 	if not _started:
 		_started = true
@@ -247,10 +298,13 @@ func _apply(reply: Dictionary) -> void:
 	var moves: Array = []
 	for m in reply.get("moves", []):
 		moves.append(int(m))
-	if not _sending:
+	var lagging: bool = Time.get_ticks_msec() < _ahead_until and moves.size() < game.moves.size() and game.moves.slice(0, moves.size()) == moves
+	if not _sending and not lagging:
 		game.sync_online(moves)
 	if status == "done":
 		var winner = reply.get("winner")
+		if _color == "w":
+			_fire_clear()
 		room = ""
 		_session += 1
 		game.finish_online(str(reply.get("result", "")), 0 if winner == null or winner == "" else 1 if winner == "w" else -1)
@@ -277,25 +331,111 @@ func _ask_state() -> void:
 func _schedule() -> void:
 	_poll.stop()
 	if room != "" and not _paused:
-		_poll.start(POLL)
+		_poll.start(POLL if _base == server else LAN_POLL)
 
 
 # Langkah sendiri sudah tampil di layar, tinggal dilaporkan. Ditolak = ikut keadaan server.
-func send(index: int, move: int) -> void:
+func send(index: int, move: int, tries := 10) -> void:
 	if room == "":
 		return
 	_poll.stop()
 	_sending = true
+	if tries == 10:
+		_fire_put("m/k%d" % index, move)
 	_call("move", "&room=%s&n=%d&move=%d" % [room, index, move], func(reply):
 		_sending = false
 		_apply(reply)
 		_schedule(), func(error):
-		_sending = false
-		if error == "network":
-			get_tree().create_timer(POLL).timeout.connect(send.bind(index, move)) # ulangi
+		# lewat Firebase bisa lebih cepat dari server: langkah lawan belum tercatat, coba lagi
+		if error == "network" or (error in ["sync", "turn"] and tries > 1):
+			get_tree().create_timer(0.7).timeout.connect(send.bind(index, move, tries - 1 if error != "network" else tries - 0))
 		else:
+			_sending = false
 			game.hint(explain(error))
 			_schedule())
+
+
+func send_chat(emo: int, text: String) -> void:
+	text = text.replace("|", " ").strip_edges().left(60)
+	if room == "" or watching or (emo < 0 and text == ""):
+		return
+	var key := str(randi())
+	_seen[key] = true
+	game.show_chat(_color == "w", emo, text)
+	_fire_put("c/k" + key, "%d|%s|%s" % [emo, _color, text])
+	_call("chat", "&room=%s&k=%s&emo=%d&text=%s" % [room, key, emo, text.uri_encode()], func(_r): pass, func(_e): pass)
+
+
+# ---------- Firebase: pengantar kilat untuk room internet ----------
+# Server Apps Script tetap penentu. Tanpa alamat atau tanpa aturan database, semua berjalan seperti biasa.
+
+func _fire_start(fresh: bool) -> void:
+	_fire_stop()
+	if _base != server or not server.begins_with("https:") or Fire.address() == "" or room == "": # server tes lokal tidak ikut
+		return
+	_fire_out = Fire.new()
+	_fire_in = Fire.new()
+	if fresh:
+		_fire_clear() # sisa room lama berkode sama
+	_fire_in.listen("catur/" + room, _on_fire)
+
+
+func _fire_stop() -> void:
+	for f in [_fire_in, _fire_out]:
+		if f:
+			f.close()
+	_fire_in = null
+	_fire_out = null
+	_fire_moves.clear()
+	_ahead_until = 0
+
+
+func _fire_put(path: String, value) -> void:
+	if _fire_out:
+		_fire_out.request(HTTPClient.METHOD_PUT, "catur/%s/%s" % [room, path], JSON.stringify(value))
+
+
+func _fire_clear() -> void:
+	if _fire_out:
+		_fire_out.request(HTTPClient.METHOD_DELETE, "catur/" + room)
+
+
+func _on_fire(kind: String, data) -> void:
+	if kind == "error": # aturan database belum dipasang
+		_fire_in.close()
+		_fire_in = null
+		_fire_out = null
+		return
+	if not data is Dictionary:
+		return
+	_fire_item(str(data.get("path", "")).trim_prefix("/"), data.get("data"))
+	while _fire_moves.has(game.moves.size()) and game.fire_move(_fire_moves[game.moves.size()]):
+		_ahead_until = Time.get_ticks_msec() + 15000
+
+
+func _fire_item(path: String, value) -> void:
+	if value is Dictionary:
+		for key in value:
+			_fire_item((path + "/" + str(key)).trim_prefix("/"), value[key])
+		return
+	var part := path.split("/")
+	if part.size() != 2:
+		return
+	if part[0] == "m" and value is float:
+		_fire_moves[int(part[1].trim_prefix("k"))] = int(value)
+	elif part[0] == "c" and value is String:
+		var key := part[1].trim_prefix("k")
+		var text: PackedStringArray = value.split("|")
+		if text.size() == 3 and not _seen.has(key):
+			_seen[key] = true
+			game.show_chat(text[1] == "w", int(text[0]), text[2].left(60))
+
+
+func _process(delta: float) -> void:
+	if _fire_out:
+		_fire_out.poll(delta)
+	if _fire_in:
+		_fire_in.poll(delta)
 
 
 # Keluar dari room; kalau permainan berjalan, dihitung menyerah.
@@ -317,6 +457,9 @@ func _stop() -> void:
 	_sending = false
 	_waiting = null
 	_poll.stop()
+	_fire_stop()
+	_seen.clear()
+	opponent_id = ""
 
 
 func pause(value: bool) -> void:
@@ -339,8 +482,12 @@ func leaderboard() -> void:
 		for p in top:
 			var rank := int(p.get("rank", 0))
 			var color: Color = UI.AMBER if rank == 1 else Color("8a93b2") if rank == 2 else Color("b45309") if rank == 3 else UI.BLUE
-			UI.section(popup.body, "crown" if rank <= 3 else "star",
+			var box := UI.section(popup.body, "crown" if rank <= 3 else "star",
 				"#%d  %s%s" % [rank, p.get("n", ""), UI.s("  (kamu)", "  (you)") if p.get("me", false) else ""], color,
 				UI.s("%d poin  •  menang %d  seri %d  kalah %d", "%d pts  •  wins %d  draws %d  losses %d") % [p.get("s", 0), p.get("w", 0), p.get("d", 0), p.get("l", 0)])
+			var id := str(p.get("c", ""))
+			if id != "" and id != "<null>":
+				var tap := UI.pressable(box.get_parent(), func(): game.friends.visit(id))
+				tap.mouse_filter = Control.MOUSE_FILTER_PASS
 		popup.button(UI.s("Tutup", "Close"), UI.GREY)
 		game.show_popup(popup))

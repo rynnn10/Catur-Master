@@ -1,5 +1,5 @@
 extends Node
-# Profil pemain: nama, avatar atau foto, daerah, dan pencapaian. Foto hanya di HP; sisanya juga di server (friends.gd).
+# Profil pemain: nama, avatar atau foto, daerah, dan pencapaian. Disimpan di HP, salinannya di server (friends.gd).
 
 const PHOTO := "user://foto-profil.png"
 const WILAYAH := "https://wilayah.id/api/"
@@ -106,7 +106,8 @@ func _fill_chip() -> void:
 
 
 func _country() -> String:
-	return game.pref("negara", "ID")
+	var code := str(game.pref("negara", "ID"))
+	return code if code.length() == 2 else "ID" # versi lama bisa menyimpan "<null>"
 
 
 func _place() -> String:
@@ -124,45 +125,81 @@ func _choose(key: String, value) -> void:
 func open(instant := false) -> void:
 	var p := GamePopup.new(UI.s("Profil Saya", "My Profile"), "users", UI.PURPLE)
 	p.instant = instant
-	_avatar(p.body, game.pref("avatar", 1), 96)
+
+	# kartu nama: foto besar, nama, ID, angka-angka
+	var head := UI.panel(p.body, UI.box(Color(1, 1, 1, 0.12), 20, Color("ffd67a", 0.6), 2, 14))
+	var top := UI.column(head, 10)
+	_avatar(top, game.pref("avatar", 1), 104)
 	var nick: LineEdit = game.online._field(UI.s("Nama pemain", "Player name"), str(game.pref("nama", "")), 16)
+	nick.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nick.text_changed.connect(func(text): _choose("nama", text.strip_edges()))
-	p.body.add_child(nick)
+	top.add_child(nick)
+	var id: String = game.pref("id_teman", "")
+	if id != "":
+		UI.label(top, "ID  " + id, 14, UI.GOLD, true)
+	var numbers := UI.row(top, 8)
+	_number(numbers, str(stat("main")), UI.s("Main", "Games"))
+	_number(numbers, str(stat("menang")), UI.s("Menang", "Wins"))
+	_number(numbers, "%d/%d" % [_done_count(), ACHIEVEMENTS.size()], UI.s("Lencana", "Badges"))
 
 	var faces := UI.section(p.body, "sparkle", "Avatar", UI.PINK)
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
 	faces.add_child(grid)
 	for i in 18:
-		var cell := UI.panel(grid, UI.box(Color(1, 1, 1, 0.3) if game.pref("avatar", 1) == i else Color.TRANSPARENT, 12, Color.TRANSPARENT, 0, 2))
-		_avatar(cell, i, 40)
+		var cell := UI.panel(grid, UI.box(Color(1, 1, 1, 0.3) if game.pref("avatar", 1) == i else Color.TRANSPARENT, 14, UI.GOLD, 2 if game.pref("avatar", 1) == i else 0, 3))
+		cell.custom_minimum_size = Vector2(44, 44)
+		_avatar(cell, i, 38)
 		var pick := UI.pressable(cell, func():
 			_choose("avatar", i)
 			open(true))
 		pick.mouse_filter = Control.MOUSE_FILTER_PASS
-	_row_button(faces, UI.s("Upload foto", "Upload a photo"), UI.SKY, _choose_photo)
+	var photos := UI.row(faces, 8)
+	_row_button(photos, UI.s("Upload foto", "Upload photo"), UI.SKY, _choose_photo)
 	if game.pref("avatar", 1) == -1:
-		_row_button(faces, UI.s("Putar foto", "Rotate photo"), UI.GREY, _rotate_photo)
+		_row_button(photos, UI.s("Putar foto", "Rotate"), UI.GREY, _rotate_photo)
 
 	var area := UI.section(p.body, "globe", UI.s("Daerah", "Region"), UI.TEAL)
-	_row_button(area, UI.s("Negara: ", "Country: ") + TranslationServer.get_country_name(_country()), UI.GREY, _pick_country)
+	_row_button(_line(area, UI.s("Negara", "Country")), TranslationServer.get_country_name(_country()), UI.GREY, _pick_country)
 	if _country() == "ID":
 		var province: String = game.pref("provinsi", "")
 		var city: String = game.pref("kota", "")
-		_row_button(area, province if province != "" else UI.s("Pilih provinsi", "Choose province"), UI.GREY, _pick_province)
-		_row_button(area, city if city != "" else UI.s("Pilih kabupaten/kota", "Choose regency/city"), UI.GREY, _pick_city)
+		_row_button(_line(area, UI.s("Provinsi", "Province")), province if province != "" else UI.s("Pilih…", "Choose…"), UI.GREY, _pick_province)
+		_row_button(_line(area, UI.s("Kab/Kota", "City")), city if city != "" else UI.s("Pilih…", "Choose…"), UI.GREY, _pick_city)
 	else:
 		for key in ["provinsi", "kota"]:
-			var field: LineEdit = game.online._field(UI.s("Provinsi / negara bagian", "Province / state") if key == "provinsi" else UI.s("Kota", "City"), game.pref(key, ""), 40)
+			var field: LineEdit = game.online._field("…", game.pref(key, ""), 40)
+			field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			field.text_changed.connect(func(text): _choose(key, text.strip_edges()))
-			area.add_child(field)
+			_line(area, UI.s("Provinsi", "Province") if key == "provinsi" else UI.s("Kota", "City")).add_child(field)
 	_row_button(area, UI.s("Gunakan lokasi saat ini", "Use my current location"), UI.ORANGE, _locate)
 
-	UI.button(p.body, UI.s("Pencapaian", "Achievements") + "  %d/%d" % [_done_count(), ACHIEVEMENTS.size()], UI.AMBER, achievements).mouse_filter = Control.MOUSE_FILTER_PASS
-	UI.button(p.body, UI.s("Teman & ID kamu", "Friends & your ID"), UI.BLUE, game.friends.open).mouse_filter = Control.MOUSE_FILTER_PASS
+	var more := UI.row(p.body, 8)
+	_row_button(more, UI.s("Pencapaian", "Achievements"), UI.AMBER, achievements)
+	_row_button(more, UI.s("Teman", "Friends"), UI.BLUE, game.friends.open)
 	p.button(UI.s("Selesai", "Done"), UI.GREEN, game.friends.sync)
 	game.show_popup(p)
+
+
+func _number(parent: Node, value: String, title: String) -> void:
+	var cell := UI.panel(parent, UI.box(Color(0, 0, 0, 0.28), 14, Color.TRANSPARENT, 0, 8))
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := UI.column(cell, 0)
+	UI.label(v, value, 20, UI.GOLD, true)
+	UI.label(v, title, 11, Color(1, 1, 1, 0.75))
+
+
+# baris "judul: isian" dengan lebar judul yang sama
+func _line(parent: Node, title: String) -> HBoxContainer:
+	var row := UI.row(parent, 8)
+	var label := UI.label(row, title, 13, UI.TEXT, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label.custom_minimum_size.x = 72
+	label.size_flags_horizontal = Control.SIZE_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return row
 
 
 func _row_button(parent: Node, text: String, color: Color, action: Callable) -> void:
@@ -292,24 +329,63 @@ func _no_location() -> void:
 	game.hint.call_deferred(UI.s("Lokasi belum ada. Pastikan lokasi nyala, lalu coba lagi.", "No location yet. Make sure location is on, then retry."))
 
 
+# Geocoder Android; sebagian HP hanya mengembalikan alamat kosong, maka cadangannya OpenStreetMap.
 func _name_place(activity, location) -> void:
 	var geocoder = JavaClassWrapper.wrap("android.location.Geocoder").Geocoder(activity)
 	var list = geocoder.getFromLocation(location.getLatitude(), location.getLongitude(), 1)
-	print("lokasi: nama=", list != null and list.size() > 0)
-	if list == null or list.size() == 0:
-		game.hint(UI.s("Nama daerah tidak ditemukan. Periksa internet.", "Could not name this place. Check your internet."))
-		return
-	var address = list.get(0)
-	var city = address.getSubAdminArea()
-	if city == null:
-		city = address.getLocality()
-	game.set_pref("negara", str(address.getCountryCode()))
-	game.set_pref("provinsi", "" if address.getAdminArea() == null else str(address.getAdminArea()))
-	game.set_pref("kota", "" if city == null else str(city))
+	if list != null and list.size() > 0:
+		var address = list.get(0)
+		var city := _text(address.getSubAdminArea())
+		if city == "":
+			city = _text(address.getLocality())
+		if _set_place(_text(address.getCountryCode()), _text(address.getAdminArea()), city):
+			return
+	print("lokasi: geocoder kosong, pakai openstreetmap")
+	_ask_osm(location.getLatitude(), location.getLongitude())
+
+
+static func _text(value) -> String:
+	var text := "" if value == null else str(value)
+	return "" if text == "<null>" or text == "null" else text
+
+
+# koordinat dibulatkan (ketelitian sekitar 1 km) sebelum dikirim
+func _ask_osm(latitude: float, longitude: float) -> void:
+	var http := HTTPRequest.new()
+	http.timeout = 20
+	add_child(http)
+	http.request_completed.connect(func(result, status, _headers, body):
+		http.queue_free()
+		var reply = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and status == 200 else null
+		if not (reply is Dictionary and reply.get("address") is Dictionary and _set_osm(reply.address)):
+			game.hint(UI.s("Nama daerah tidak ditemukan. Periksa internet.", "Could not name this place. Check your internet.")))
+	http.request("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=id&lat=%.2f&lon=%.2f" % [latitude, longitude], ["User-Agent: CaturMaster"])
+
+
+func _set_osm(address: Dictionary) -> bool:
+	var pick := func(keys: Array) -> String:
+		for key in keys:
+			if address.has(key):
+				return str(address[key])
+		return ""
+	var city: String = pick.call(["county", "city", "town", "municipality", "village"])
+	var province: String = pick.call(["state", "region", "province"])
+	if province == "": # mis. Jakarta: kotanya sekaligus provinsinya
+		province = city
+	return _set_place(str(address.get("country_code", "")).to_upper(), province, city)
+
+
+func _set_place(country: String, province: String, city: String) -> bool:
+	if country.length() != 2 or (province == "" and city == ""):
+		return false
+	game.set_pref("negara", country)
+	game.set_pref("provinsi", province)
+	game.set_pref("kota", city)
 	game.set_pref("kode_provinsi", null)
 	_fill_chip()
 	open(true)
 	game.hint(UI.s("Lokasi terisi: ", "Location set: ") + _place())
+	return true
 
 
 # ---------- foto ----------
@@ -352,6 +428,7 @@ func use_photo(path: String) -> void:
 			elif edge > 119:
 				image.set_pixel(x, y, UI.GOLD)
 	image.save_png(PHOTO)
+	game.set_pref("foto_kirim", true)
 	_choose("avatar", -1)
 	open(true)
 
@@ -360,5 +437,6 @@ func _rotate_photo() -> void:
 	var image := Image.load_from_file(PHOTO)
 	image.rotate_90(CLOCKWISE)
 	image.save_png(PHOTO)
+	game.set_pref("foto_kirim", true)
 	_fill_chip()
 	open(true)

@@ -6,11 +6,19 @@ var game # main.gd
 
 # Kirim profil ke server; jawabannya berisi ID teman, daftar teman, dan permintaan masuk.
 func sync(action := "profile_save", friend := "", done := Callable()) -> void:
-	game.online.api(action, {"friend": friend, "avatar": game.pref("avatar", 1), "negara": game.pref("negara", "ID"),
-		"provinsi": game.pref("provinsi", ""), "kota": game.pref("kota", ""), "stat": JSON.stringify(game.pref("stat", {}))},
+	var params := {"friend": friend, "avatar": game.pref("avatar", 1), "negara": game.pref("negara", "ID"),
+		"provinsi": game.pref("provinsi", ""), "kota": game.pref("kota", ""), "stat": JSON.stringify(game.pref("stat", {}))}
+	var photo: bool = FileAccess.file_exists(game.profile.PHOTO) and game.pref("avatar", 1) == -1 and game.pref("foto_kirim", true)
+	if photo: # diperkecil: server hanya punya ruang sedikit per pemain
+		var image := Image.load_from_file(game.profile.PHOTO)
+		image.resize(80, 80, Image.INTERPOLATE_LANCZOS)
+		params["foto"] = Marshalls.raw_to_base64(image.save_jpg_to_buffer(0.7))
+	game.online.api(action, params,
 		func(reply):
 			if reply.get("ok", false):
 				game.set_pref("id_teman", str(reply.get("code", "")))
+				if photo:
+					game.set_pref("foto_kirim", false)
 			if done.is_valid():
 				done.call(reply))
 
@@ -90,10 +98,78 @@ func _show(reply: Dictionary) -> void:
 func _person(parent: Node, person: Dictionary, detail: String, color: Color) -> VBoxContainer:
 	var box := UI.section(parent, "", str(person.get("n", "?")), color)
 	var row := UI.row(box, 10)
-	game.profile._avatar(row, clampi(int(person.get("a", 1)), 0, 17), 40) # foto tidak dikirim ke server
-	var place: Array = [str(person.get("k", "")), str(person.get("v", ""))].filter(func(t): return t != "")
+	face(row, person, 46)
+	var place: Array = [_clean(person.get("k")), _clean(person.get("v"))].filter(func(t): return t != "")
 	UI.label(row, detail + ("" if place.is_empty() else "\n" + ", ".join(PackedStringArray(place))), 13, UI.TEXT, false, HORIZONTAL_ALIGNMENT_LEFT)
+	var code := str(person.get("c", ""))
+	_button(box, UI.s("Lihat profil", "View profile"), UI.SKY, func(): visit(code))
 	return box
+
+
+static func _clean(value) -> String:
+	var text := "" if value == null else str(value)
+	return "" if text == "<null>" else text
+
+
+# foto pemain bila ada, selain itu avatarnya
+func face(parent: Node, person: Dictionary, size: float) -> void:
+	var data := _clean(person.get("p"))
+	var image := Image.new()
+	if data != "" and data.length() < 9000 and image.load_jpg_from_buffer(Marshalls.base64_to_raw(data)) == OK:
+		image.convert(Image.FORMAT_RGBA8)
+		var half := image.get_width() / 2.0
+		for y in image.get_height():
+			for x in image.get_width():
+				if Vector2(x + 0.5 - half, y + 0.5 - half).length() > half:
+					image.set_pixel(x, y, Color.TRANSPARENT)
+		var picture := TextureRect.new()
+		picture.texture = ImageTexture.create_from_image(image)
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.custom_minimum_size = Vector2(size, size)
+		picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(picture)
+	else:
+		var avatar = person.get("a")
+		game.profile._avatar(parent, clampi(int(avatar) if avatar != null and int(avatar) >= 0 else 1, 0, 17), size)
+
+
+# Mengunjungi profil pemain lain lewat ID-nya.
+func visit(code: String) -> void:
+	game.hint(UI.s("Membuka profil…", "Opening profile…"))
+	sync("view", code, func(reply):
+		var person = reply.get("profile")
+		if not person is Dictionary:
+			game.hint(explain(str(reply.get("error", "?"))))
+			return
+		var p := GamePopup.new(str(person.get("n", "?")), "users", UI.SKY)
+		face(p.body, person, 120)
+		var place: Array = [_clean(person.get("k")), _clean(person.get("v")), TranslationServer.get_country_name(_clean(person.get("g")))].filter(func(t): return t != "")
+		UI.label(p.body, "ID " + code + ("" if place.is_empty() else "\n" + ", ".join(PackedStringArray(place))), 14, UI.TEXT)
+		var numbers := UI.row(p.body, 8)
+		game.profile._number(numbers, str(int(person.get("s", 0))), UI.s("Poin", "Points"))
+		game.profile._number(numbers, str(int(person.get("w", 0))), UI.s("Menang", "Wins"))
+		game.profile._number(numbers, str(int(person.get("d", 0))), UI.s("Seri", "Draws"))
+		game.profile._number(numbers, str(int(person.get("l", 0))), UI.s("Kalah", "Losses"))
+		var stats = JSON.parse_string(_clean(person.get("st")))
+		var badges: Array = game.profile.ACHIEVEMENTS.filter(func(a): return stats is Dictionary and int(stats.get(a[0], 0)) >= a[1])
+		var box := UI.section(p.body, "trophy", UI.s("Pencapaian", "Achievements") + "  %d/%d" % [badges.size(), game.profile.ACHIEVEMENTS.size()], UI.AMBER)
+		var grid := GridContainer.new()
+		grid.columns = 6
+		grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(grid)
+		for a in badges:
+			UI.badge(grid, a[2], UI.AMBER, 40)
+		if code != game.pref("id_teman", ""):
+			if reply.get("friend", false):
+				p.button(UI.s("Hapus teman", "Remove friend"), UI.GREY, func(): _act("friend_remove", code))
+			elif reply.get("pending", false):
+				UI.label(p.body, UI.s("Permintaan sudah dikirim.", "Request already sent."), 13, UI.GOLD)
+			else:
+				p.button(UI.s("Ajak berteman", "Add friend"), UI.GREEN, func(): _act("friend_add", code))
+		p.button(UI.s("Tutup", "Close"), UI.BLUE)
+		game.show_popup(p))
 
 
 func _button(parent: Node, text: String, color: Color, action: Callable) -> void:

@@ -95,7 +95,7 @@ func handle(q: Dictionary) -> Dictionary:
 		nick = "Pemain"
 	var action := str(q.get("action", ""))
 	if action == "create":
-		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "seen": {}, "moves": [], "result": null, "winner": null}
+		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chat": [], "seen": {}, "moves": [], "result": null, "winner": null}
 		return _view("w")
 	if room.is_empty():
 		return _fail("room")
@@ -106,12 +106,17 @@ func handle(q: Dictionary) -> Dictionary:
 			return _fail("full")
 		room.ids.b = id
 		room.names.b = nick
+		room.codes.b = str(q.get("code", "")).left(8)
 		room.status = "playing"
 		room.seen = {"w": Time.get_ticks_msec(), "b": Time.get_ticks_msec()}
 	var me := "w" if room.ids.w == id else "b" if room.ids.get("b") == id else ""
 	if me == "":
 		return _fail("player")
 	var foe := "b" if me == "w" else "w"
+	if action == "chat":
+		room.chat.append({"k": str(q.get("k", "")).left(12), "c": me, "e": clampi(int(str(q.get("emo", "-1"))), -1, 5), "t": str(q.get("text", "")).left(60)})
+		room.chat = room.chat.slice(-20)
+		return _view(me)
 	if action == "leave":
 		if room.status == "waiting":
 			room.status = "done"
@@ -134,7 +139,7 @@ func handle(q: Dictionary) -> Dictionary:
 
 func _view(me: String) -> Dictionary:
 	return {"ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
-		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner}
+		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner, "chat": room.chat, "wc": room.codes.w, "bc": room.codes.get("b")}
 
 
 func _play(me: String, n: int, m: int) -> String:

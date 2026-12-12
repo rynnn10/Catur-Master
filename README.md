@@ -10,7 +10,9 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - **2 pemain** di satu HP.
 - **Mabar lewat internet** dengan kode room 5 angka, skor, dan papan peringkat.
 - **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor); room yang terbuka ditemukan otomatis.
-- **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima.
+- **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima; profil teman dan pemain di papan skor bisa dikunjungi.
+- **Pesan dan emot** ke lawan, tampil di meja pertandingan.
+- **Suasana meja**: dua pemain 3D duduk berhadapan dan menggerakkan tangan saat melangkah.
 - **Menonton** mabar orang lain saat room sudah penuh.
 - **Profil**: nama, 18 avatar atau foto sendiri, daerah (negara, provinsi, kabupaten/kota, atau lokasi saat ini), 12 pencapaian.
 - 8 tema papan, 5 lagu latar, efek suara, getar, 3 sudut kamera, urungkan langkah.
@@ -51,11 +53,13 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 | `godot/online.gd` | Klien mabar: buat, gabung, tonton, lalu menanyakan keadaan tiap 2 detik. |
 | `godot/lan.gd` | Server kecil di HP pembuat room untuk mabar satu WiFi (port 8642), protokolnya sama dengan server internet. |
 | `godot/profile.gd` | Profil, foto, daerah, dan pencapaian. |
-| `godot/friends.gd` | ID pemain, daftar teman, salinan profil di server, pemulihan dengan kode cadangan. |
+| `godot/friends.gd` | ID pemain, daftar teman, kunjungan profil, salinan profil di server, kode cadangan. |
+| `godot/table.gd` | Meja dan dua pemain 3D. |
+| `godot/fire.gd` | Sambungan Firebase untuk mengantar langkah dan pesan lebih cepat, lihat `server/FIREBASE.md`. |
 | `godot/update.gd` | Memeriksa rilis GitHub, mengunduh APK, membuka pemasang Android, membagikan aplikasi. |
 | `server/Code.gs` | Server internet: memeriksa sahnya tiap langkah dan menghitung skor, jadi HP pemain tidak bisa mengubah hasil. |
 
-**Data pribadi.** Foto hanya tersimpan di HP. Nama, avatar, daerah, dan pencapaian juga disimpan di server (Google Apps Script) saat profil disimpan; teman yang kamu terima bisa melihat nama, avatar, daerah, dan skormu. Daftar provinsi dan kabupaten diambil dari [wilayah.id](https://wilayah.id). Lokasi hanya dibaca saat tombol lokasi ditekan, lalu diterjemahkan menjadi nama daerah oleh layanan Geocoder Android.
+**Data pribadi.** Nama, avatar, foto profil (diperkecil 80x80), daerah, dan pencapaian disimpan di server (Google Apps Script) saat profil disimpan. Pemain lain yang tahu ID-mu, termasuk dari papan skor, bisa melihat profil itu. Bila Android tidak bisa memberi nama daerah, koordinat yang dibulatkan sekitar 1 km dikirim ke OpenStreetMap. Daftar provinsi dan kabupaten diambil dari [wilayah.id](https://wilayah.id). Lokasi hanya dibaca saat tombol lokasi ditekan, lalu diterjemahkan menjadi nama daerah oleh layanan Geocoder Android.
 
 ## Untuk pengembang
 

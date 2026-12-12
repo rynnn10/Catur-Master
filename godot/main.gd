@@ -33,6 +33,8 @@ var status: Label
 var status_badge: Control
 var captured: Widgets.Captured
 var undo_button: Button
+var chat_button: Button
+var bubbles := [null, null] # balon pesan putih, hitam
 var check_text: PanelContainer
 var hint_panel: PanelContainer
 var hint_label: Label
@@ -285,6 +287,7 @@ func _build_menu() -> Control:
 	var navs := UI.row(dock, 0)
 	_nav(navs, "book", UI.s("Panduan", "Guide"), UI.TEAL, show_guide)
 	_nav(navs, "palette", UI.s("Tema", "Themes"), UI.GREEN, show_themes)
+	_nav(navs, "users", UI.s("Teman", "Friends"), UI.SKY, func(): friends.open())
 	_nav(navs, "gear", UI.s("Setelan", "Settings"), UI.PURPLE, func(): show_settings())
 	_nav(navs, "share", UI.s("Bagikan", "Share"), Color("c2410c"), func(): updater.share())
 	_gap(l, 6)
@@ -357,6 +360,7 @@ func _build_hud() -> Control:
 	_gap(l, 0)
 	var bar := UI.row(l, 8)
 	undo_button = _small(bar, UI.s("Urungkan", "Undo"), "undo", UI.ORANGE, undo)
+	chat_button = _small(bar, UI.s("Pesan", "Chat"), "sparkle", UI.ORANGE, chat_popup)
 	_small(bar, UI.s("Kamera", "Camera"), "camera", UI.PURPLE, next_camera)
 	_small(bar, UI.s("Tema", "Themes"), "palette", UI.GREEN, show_themes)
 	_small(bar, "Menu", "menu", UI.BLUE, show_game_menu)
@@ -408,6 +412,7 @@ func show_menu(animate := true) -> void:
 	online.leave()
 	playing = false
 	board.menu = true
+	board.table.set_names("", "")
 	board.pieces = Chess.start().board
 	board.selected = -1
 	board.targets = []
@@ -480,6 +485,8 @@ func show_game_menu() -> void:
 	if mode != ONLINE:
 		p.button(UI.s("Mulai ulang", "Restart"), UI.ORANGE, func(): new_game(mode))
 		p.button(UI.s("Ganti warna", "Switch sides"), UI.PURPLE, swap_color)
+	if mode == ONLINE and online.opponent_id.length() == 8 and not watching:
+		p.button(UI.s("Profil lawan", "Opponent profile"), UI.SKY, func(): friends.visit(online.opponent_id))
 	p.button(UI.s("Setelan", "Settings"), UI.PINK, func(): show_settings())
 	p.button(UI.s("Cara bermain", "How to play"), UI.TEAL, show_guide)
 	p.button(UI.s("Menyerah", "Resign") if mode == ONLINE and not over and not watching else UI.s("Menu utama", "Main menu"), UI.BLUE, leave_game)
@@ -682,8 +689,8 @@ func show_guide() -> void:
 	_piece_row(army, 1, UI.s("Pion  •  1 poin", "Pawn  •  1 pt"), UI.s("Maju 1 (2 dari awal), makan menyerong", "Forward 1 (2 from start), captures diagonally"))
 	UI.section(p.body, "sparkle", UI.s("Jurus khusus", "Special moves"), UI.PURPLE, UI.s("• Rokade: raja geser 2 kotak ke arah benteng, jika keduanya belum pernah jalan, jalur kosong, dan raja tidak sedang atau melewati skak.\n• En passant: pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.\n• Promosi: pion di ujung papan berubah jadi bidak lain.",
 		"• Castling: move the king 2 squares toward a rook if neither has moved, the path is empty, and the king is not in or through check.\n• En passant: an enemy pawn that just advanced 2 squares beside yours can be captured diagonally, that turn only.\n• Promotion: a pawn reaching the far side becomes another piece."))
-	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Satu WiFi: main tanpa internet, tanpa skor\n• Room penuh: bisa ikut menonton\n• Teman: buka profil, lalu tukar ID\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
-		"• Create a room and send the code to a friend\n• Same WiFi: play without internet, no score\n• Room full: you can watch\n• Friends: open your profile and swap IDs\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
+	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Satu WiFi: main tanpa internet, tanpa skor\n• Room penuh: bisa ikut menonton\n• Teman: tombol Teman, lalu tukar ID\n• Tombol Pesan: kirim emot dan ucapan ke lawan\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
+		"• Create a room and send the code to a friend\n• Same WiFi: play without internet, no score\n• Room full: you can watch\n• Friends: tap Friends and swap IDs\n• Chat button: send faces and messages\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
 	UI.section(p.body, "handshake", UI.s("Seri", "Draws"), UI.GREY, UI.s("Pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah.", "Stalemate, insufficient material, threefold repetition, or 50 moves."))
 	UI.section(p.body, "crown", UI.s("Tips juara", "Winning tips"), UI.PINK, UI.s("• Kuasai kotak tengah\n• Keluarkan kuda dan gajah lebih awal\n• Amankan raja dengan rokade",
 		"• Control the centre\n• Develop knights and bishops early\n• Castle to protect your king"))
@@ -752,8 +759,9 @@ func open_game() -> void:
 	camera_step = 0
 	board.menu = false
 	board.reset_camera(online_color < 0 if mode == ONLINE else player < 0)
-	undo_button.disabled = mode == ONLINE
-	undo_button.modulate.a = 0.4 if mode == ONLINE else 1.0
+	undo_button.visible = mode != ONLINE
+	chat_button.visible = mode == ONLINE and not watching
+	_name_table()
 	menu.visible = false
 	hud.visible = true
 	check_text.visible = false
@@ -788,6 +796,101 @@ func open_watch(white: String, black: String) -> void:
 	open_game()
 	profile.add("nonton")
 	hint(UI.s("Menonton: ", "Watching: ") + opponent)
+
+
+func _name_table() -> void:
+	var mine: String = pref("nama", "")
+	if mine == "":
+		mine = UI.s("Kamu", "You")
+	var names := [color_name(1), color_name(-1)]
+	if mode == CPU:
+		names = [mine, UI.s("Komputer ", "Computer ") + level_name(level)]
+		if player < 0:
+			names.reverse()
+	elif mode == ONLINE and watching:
+		names = Array(opponent.split(" vs "))
+	elif mode == ONLINE:
+		names = [mine, opponent]
+		if online_color < 0:
+			names.reverse()
+	board.table.set_names(names[0], names[1] if names.size() > 1 else "")
+
+
+# langkah lawan yang datang lewat Firebase, lebih dulu dari server
+func fire_move(m: int) -> bool:
+	if not playing or mode != ONLINE or over or not waiting_turn() or not current().legal(Chess.from_of(m)).has(m):
+		return false
+	apply_move(m)
+	return true
+
+
+# ---------- pesan & emot ----------
+
+func chat_popup() -> void:
+	var p := GamePopup.new(UI.s("Kirim Pesan", "Send a Message"), "sparkle", UI.ORANGE)
+	p.dim = 0.3
+	var faces := GridContainer.new()
+	faces.columns = 6
+	faces.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	faces.add_theme_constant_override("h_separation", 6)
+	p.body.add_child(faces)
+	for i in 6:
+		var cell := UI.panel(faces, UI.box(Color(1, 1, 1, 0.14), 14, Color.TRANSPARENT, 0, 4))
+		cell.add_child(Widgets.Face.new(i, 40))
+		UI.pressable(cell, func():
+			p.close()
+			online.send_chat(i, ""))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	p.body.add_child(grid)
+	for text in [UI.s("Semangat!", "Good luck!"), UI.s("Langkah bagus!", "Nice move!"), UI.s("Hati-hati, ya!", "Watch out!"),
+			UI.s("Ayo, jalan!", "Your move!"), UI.s("Permainan seru!", "Great game!"), UI.s("Maaf ya", "Sorry")]:
+		var b := UI.button(grid, text, UI.GREY, func():
+			p.close()
+			online.send_chat(-1, text))
+		b.add_theme_font_size_override("font_size", 13)
+	var field: LineEdit = online._field(UI.s("Tulis pesan…", "Type a message…"), "", 60)
+	p.body.add_child(field)
+	p.add_button(UI.s("Kirim", "Send"), UI.GREEN, func():
+		p.close()
+		online.send_chat(-1, field.text))
+	p.button(UI.s("Tutup", "Close"), UI.GREY)
+	show_popup(p)
+
+
+# balon pesan di dekat pengirimnya: lawan di atas kepalanya, kamu di atas tombol
+func show_chat(white: bool, emo: int, text: String) -> void:
+	if not playing:
+		return
+	var side := 0 if white else 1
+	if is_instance_valid(bubbles[side]):
+		bubbles[side].queue_free()
+	var bubble := UI.panel(root, UI.box(Color(1, 1, 1, 0.96), 18, UI.GOLD, 3, 10))
+	bubbles[side] = bubble
+	bubble.z_index = 4
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := UI.row(bubble, 8)
+	if emo >= 0:
+		row.add_child(Widgets.Face.new(emo, 46))
+	if text != "":
+		var words := UI.label(row, text, 16, Color("2b1b55"))
+		words.custom_minimum_size.x = minf(230, UI.bold().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 6)
+	await get_tree().process_frame
+	if not is_instance_valid(bubble):
+		return
+	bubble.reset_size()
+	var view := root.size
+	var mine := white == (online_color > 0)
+	var at := Vector2(view.x / 2, view.y - 190)
+	if not mine:
+		var camera := get_viewport().get_camera_3d()
+		at = camera.unproject_position(board.table.head_point(white)) + Vector2(70, 0)
+	bubble.position = (at - bubble.size / 2).clamp(Vector2(8, 180), view - bubble.size - Vector2(8, 90))
+	UI.pop_in(bubble)
+	sound.fx("select")
+	get_tree().create_timer(4.0).timeout.connect(func():
+		if is_instance_valid(bubble):
+			bubble.queue_free())
 
 
 # samakan dengan daftar langkah di server

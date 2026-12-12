@@ -263,3 +263,80 @@ class Intro extends Control:
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
 			queue_free()
+
+
+# Emot buatan sendiri: 0 senyum, 1 tertawa, 2 keren, 3 kaget, 4 sedih, 5 marah.
+class Face extends Control:
+	var kind := 0
+
+	func _init(k: int, size_px: float) -> void:
+		kind = k
+		custom_minimum_size = Vector2(size_px, size_px)
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var r := minf(size.x, size.y) * 0.48
+		var c := size / 2
+		var at := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * r
+		var ink := Color("3b2405")
+		var thick := r * 0.11
+		draw_circle(c, r, Color("ff7a5c") if kind == 5 else Color("ffd24a"), true, -1.0, true)
+		draw_circle(c, r * 0.96, Color("9a5b00"), false, r * 0.08, true)
+		for x in [-0.35, 0.35]:
+			if kind == 2: # kacamata hitam
+				draw_circle(at.call(x, -0.18), r * 0.27, ink, true, -1.0, true)
+			elif kind == 1:
+				draw_arc(at.call(x, -0.14), r * 0.17, PI, TAU, 10, ink, thick, true)
+			else:
+				draw_circle(at.call(x, -0.2), r * (0.17 if kind == 3 else 0.12), ink, true, -1.0, true)
+		if kind == 2:
+			draw_line(at.call(-0.7, -0.24), at.call(0.7, -0.24), ink, thick)
+		if kind == 5:
+			draw_line(at.call(-0.6, -0.58), at.call(-0.16, -0.38), ink, thick, true)
+			draw_line(at.call(0.6, -0.58), at.call(0.16, -0.38), ink, thick, true)
+		match kind:
+			1:
+				var mouth := PackedVector2Array()
+				for i in 13:
+					var a := PI * i / 12.0
+					mouth.append(at.call(cos(a) * 0.55, 0.14 + sin(a) * 0.55))
+				draw_colored_polygon(mouth, ink)
+			3:
+				draw_circle(at.call(0, 0.4), r * 0.22, ink, true, -1.0, true)
+			4, 5:
+				draw_arc(at.call(0, 0.72), r * 0.34, PI * 1.15, PI * 1.85, 16, ink, thick, true)
+			_:
+				draw_arc(at.call(0, 0.08), r * 0.52, PI * 0.15, PI * 0.85, 20, ink, thick, true)
+
+
+# Radar pencari room: cincin, sapuan berputar, titik untuk tiap room yang ditemukan.
+class Radar extends Control:
+	var scanner: Node
+	var t := 0.0
+
+	func _init() -> void:
+		custom_minimum_size.y = 190
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := size / 2
+		var r := minf(size.x, size.y) * 0.48
+		draw_circle(c, r, Color(0.01, 0.52, 0.78, 0.18), true, -1.0, true)
+		for i in range(1, 4):
+			draw_circle(c, r * i / 3.0, Color(0.49, 0.83, 1.0, 0.35), false, 1.5, true)
+		for i in 24:
+			var a := t * 2.6 - i * 0.045
+			draw_line(c, c + Vector2(cos(a), sin(a)) * r, Color(0.49, 0.83, 1.0, 0.5 * (1.0 - i / 24.0)), 3.0, true)
+		draw_circle(c, 8, UI.GOLD, true, -1.0, true)
+		var found: int = scanner._rooms.size() if scanner else 0
+		for i in found:
+			var a := 0.8 + i * 2.4
+			var at := c + Vector2(cos(a), sin(a)) * r * (0.45 + 0.4 * (i % 2))
+			draw_circle(at, 9 + 2 * sin(t * 5), Color("22e06b"), true, -1.0, true)
+			draw_circle(at, 13, Color.WHITE, false, 1.5, true)

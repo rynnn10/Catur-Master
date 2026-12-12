@@ -7,6 +7,11 @@ var IDLE_LIMIT = 120000; // ms: lawan yang menghilang selama ini dianggap kalah
 var MIN_PLIES = 6; // ponytail: cukup untuk menahan "buat room lalu menyerah"; anti-curang akun ganda butuh login
 var PROMO = { 2: "N", 3: "B", 4: "R", 5: "Q" };
 
+// POST dipakai untuk foto profil yang terlalu panjang bila lewat alamat
+function doPost(e) {
+  return doGet(e);
+}
+
 function doGet(e) {
   return ContentService.createTextOutput(JSON.stringify(handle(e.parameter)))
     .setMimeType(ContentService.MimeType.JSON);
@@ -34,14 +39,21 @@ function route(p) {
   var name = clean(p.name, 16) || "Pemain";
   if (p.action === "top") return { ok: true, top: leaderboard(id) };
   if (p.action === "profile_get") return profileGet(id);
-  if (/^(profile_save|friends|friend_add|friend_accept|friend_remove)$/.test(p.action)) return social(p, id, name);
-  if (p.action === "create") return create(id, name);
+  if (/^(profile_save|friends|friend_add|friend_accept|friend_remove|view)$/.test(p.action)) return social(p, id, name);
+  var pid = /^[A-Z2-9]{8}$/.test(p.code) ? p.code : ""; // ID teman, boleh dilihat lawan
+  if (p.action === "create") return create(id, name, pid);
 
   var room = loadRoom(String(p.room || ""));
-  if (p.action === "join") return join(room, id, name);
+  if (p.action === "join") return join(room, id, name, pid);
   if (p.action === "watch") return view(room, "s"); // penonton: hanya membaca
   var me = room.ids.w === id ? "w" : room.ids.b === id ? "b" : fail("player");
   var now = Date.now();
+
+  if (p.action === "chat") {
+    room.chat = (room.chat || []).concat({ k: clean(p.k, 12), c: me, e: Math.max(-1, Math.min(5, Math.floor(Number(p.emo)))), t: clean(p.text, 60) }).slice(-20);
+    saveRoom(room);
+    return view(room, me);
+  }
 
   if (p.action === "leave") {
     if (room.status === "waiting") room.status = "done";
@@ -116,6 +128,13 @@ function social(p, id, name) {
     me.k = clean(p.kota, 40);
     me.st = clean(p.stat, 300);
   }
+  if (p.foto !== undefined && /^[A-Za-z0-9+\/=]{1,8000}$/.test(p.foto)) {
+    try {
+      store.setProperty("f:" + me.c, p.foto);
+    } catch (err) {
+      // ponytail: Script Properties penuh (500 KB); pindah ke Drive bila sudah ratusan foto
+    }
+  }
   if (/^friend_/.test(p.action)) {
     var code = clean(p.friend, 8).toUpperCase();
     if (code === me.c) fail("self");
@@ -134,12 +153,25 @@ function social(p, id, name) {
     writePlayer(store, other, them);
   }
   writePlayer(store, id, me);
-  var card = function (code) {
+  var card = function (code, full) {
     var other = store.getProperty("c:" + code);
-    var o = other ? readPlayer(store, other) : {};
-    return { c: code, n: o.n, a: o.a, v: o.v, k: o.k, s: o.s, w: o.w };
+    var o = other ? readPlayer(store, other) : fail("nofriend");
+    var c = { c: code, n: o.n, a: o.a, g: o.g, v: o.v, k: o.k, s: o.s, w: o.w };
+    if (o.a === -1) c.p = store.getProperty("f:" + code);
+    if (full) {
+      c.d = o.d;
+      c.l = o.l;
+      c.st = o.st;
+    }
+    return c;
   };
-  return { ok: true, code: me.c, friends: me.f.map(card), requests: me.r.map(card) };
+  if (p.action === "view") {
+    var seen = clean(p.friend, 8).toUpperCase();
+    var profile = card(seen, true);
+    var theirs = readPlayer(store, store.getProperty("c:" + seen));
+    return { ok: true, code: me.c, profile: profile, friend: me.f.indexOf(seen) >= 0, pending: theirs.r.indexOf(me.c) >= 0 };
+  }
+  return { ok: true, code: me.c, friends: me.f.map(function (c) { return card(c); }), requests: me.r.map(function (c) { return card(c); }) };
 }
 
 function profileGet(id) {
@@ -148,21 +180,23 @@ function profileGet(id) {
   return { ok: true, profile: me && { n: me.n, a: me.a, g: me.g, v: me.v, k: me.k, st: me.st } };
 }
 
-function create(id, name) {
+function create(id, name, pid) {
   var cache = CacheService.getScriptCache();
   var code;
   do code = String(10000 + Math.floor(Math.random() * 90000));
   while (cache.get("r:" + code));
-  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, seen: {}, moves: [], result: null, winner: null };
+  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, seen: {}, moves: [], result: null, winner: null };
   saveRoom(room);
   return view(room, "w");
 }
 
-function join(room, id, name) {
+function join(room, id, name, pid) {
   if (room.ids.b === id) return view(room, "b");
   if (room.status !== "waiting" || room.ids.w === id) fail("full");
   room.ids.b = id;
   room.names.b = name;
+  room.codes = room.codes || {};
+  room.codes.b = pid;
   room.status = "playing";
   room.seen = { w: Date.now(), b: Date.now() };
   saveRoom(room);
@@ -182,6 +216,7 @@ function view(room, me) {
   return {
     ok: true, room: room.code, color: me, status: room.status, moves: room.moves,
     white: room.names.w, black: room.names.b || null, result: room.result, winner: room.winner,
+    chat: room.chat || [], wc: (room.codes || {}).w || "", bc: (room.codes || {}).b || "",
   };
 }
 
@@ -245,7 +280,7 @@ function leaderboard(id) {
     .filter(function (k) { return k.indexOf("p:") === 0; })
     .map(function (k) {
       var p = JSON.parse(all[k]);
-      return { n: p.n, s: p.s, w: p.w, d: p.d, l: p.l, me: k === "p:" + id };
+      return { n: p.n, c: p.c, s: p.s, w: p.w, d: p.d, l: p.l, me: k === "p:" + id };
     })
     .filter(function (p) { return p.w + p.d + p.l > 0; }) // yang baru punya profil belum masuk papan
     .sort(function (a, b) { return b.s - a.s || b.w - a.w; });

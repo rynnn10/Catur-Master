@@ -89,6 +89,17 @@ assert.deepStrictEqual([card.n, card.a, card.k], ["Dina", 3, "Sleman"]);
 assert.ok(!JSON.stringify(card).includes(D), "id rahasia tidak boleh bocor");
 assert.deepStrictEqual(call({ action: "profile_get", id: D }).profile.st, '{"menang":2}');
 assert.strictEqual(call({ action: "profile_get", id: "f".repeat(20) }).profile, null);
+// foto, kunjungan profil, ID lawan, dan pesan di room
+call({ action: "profile_save", id: D, name: "Dina", avatar: "-1", foto: "QUJD" });
+const visit = call({ action: "view", id: E, name: "Eko", friend: dina.code });
+assert.deepStrictEqual([visit.profile.p, visit.profile.l, visit.friend, visit.pending], ["QUJD", 0, true, false]);
+assert.ok(!JSON.stringify(visit).includes(D), "id rahasia tidak boleh bocor");
+assert.strictEqual(call({ action: "view", id: E, friend: "ZZZZZZZZ" }).error, "nofriend");
+const talk = call({ action: "create", id: D, name: "Dina", code: dina.code }).room;
+assert.strictEqual(call({ action: "join", id: E, name: "Eko", code: eko.code, room: talk }).wc, dina.code);
+call({ action: "chat", id: E, room: talk, k: "1", emo: "2", text: "halo <b>" });
+assert.deepStrictEqual(call({ action: "state", id: D, room: talk }).chat, [{ k: "1", c: "b", e: 2, t: "halo b" }]);
+assert.strictEqual(call({ action: "chat", id: C, room: talk, emo: "0" }).error, "player");
 assert.deepStrictEqual(call({ action: "friend_remove", id: D, name: "Dina", friend: eko.code }).friends, []);
 assert.deepStrictEqual(call({ action: "friends", id: E, name: "Eko" }).friends, []);
 assert.deepStrictEqual(call({ action: "top", id: D }).top.map((p) => p.n).sort(), ["Ana", "Budi"]);

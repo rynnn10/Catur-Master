@@ -23,7 +23,7 @@ const BLACK_PIECE := Color("2e2a52")
 var theme_index := 0
 var menu := true
 var yaw := 0.0
-var pitch := 50.0
+var pitch := 44.0
 var zoom := 1.0
 
 # keadaan yang digambar
@@ -41,6 +41,7 @@ var rook_from := -1
 var rook_to := -1
 var anim_time := 1.0 # 0..1
 
+var table: Node3D
 var _camera := Camera3D.new()
 var _sky: ShaderMaterial
 var _shown: Array = [] # warna yang sedang tampil, mengejar warna tema
@@ -104,6 +105,9 @@ func _ready() -> void:
 		add_child(node)
 		_nodes.append(node)
 	add_child(_ghost)
+	table = preload("res://table.gd").new()
+	table.board = self
+	add_child(table)
 	_ring = _disc(.38, .49)
 	_dot = _disc(0, .17)
 
@@ -338,7 +342,7 @@ static func _disc(inner: float, outer: float) -> ArrayMesh:
 
 func reset_camera(black_side: bool) -> void:
 	yaw = 180.0 if black_side else 0.0
-	pitch = 50.0
+	pitch = 44.0
 	zoom = 1.0
 
 
@@ -449,11 +453,14 @@ func _update_camera(delta: float, seconds: float) -> void:
 	var tangent := tan(deg_to_rad(18))
 	# jarak disesuaikan agar seluruh papan muat di layar potret
 	var distance := maxf(5.1 / (tangent * view.x / view.y), 5.6 / tangent) * (1.5 if menu else zoom)
-	var look := Vector3(0, -4.4 if menu else 0.0, 0) # di menu papan digeser naik, menjauhi tombol
+	# di menu papan digeser naik menjauhi tombol; saat main turun sedikit supaya lawan di seberang terlihat
+	var away := Vector3(sin(deg_to_rad(yaw)), 0, cos(deg_to_rad(yaw))) * -1.6
+	var look := Vector3(0, -4.4, 0) if menu else away + Vector3(0, 0.6, 0)
+	var lift := 0.0 if menu else 1.0
 	_spin = minf(1.0, _spin + delta / 0.9)
 	var a := deg_to_rad((seconds * 9 if menu else yaw) + 360 * _spin * _spin * (3 - 2 * _spin))
 	var b := deg_to_rad(34.0 if menu else pitch)
-	_camera.position = Vector3(cos(b) * sin(a), sin(b), cos(b) * cos(a)) * distance
+	_camera.position = Vector3(cos(b) * sin(a), sin(b), cos(b) * cos(a)) * distance * (1.0 + 0.08 * lift)
 	_camera.look_at(look)
 
 

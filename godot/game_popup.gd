@@ -31,8 +31,13 @@ func _init(title: String, icon_name: String, accent: Color) -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.scroll_deadzone = 12
 	v.add_child(scroll)
-	body = UI.column(scroll, 10)
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var pad := MarginContainer.new() # isi tidak tertimpa bilah geser, kiri kanan sama lebar
+	pad.add_theme_constant_override("margin_left", 10)
+	pad.add_theme_constant_override("margin_right", 10)
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scroll.add_child(pad)
+	body = UI.column(pad, 10)
 	actions = UI.column(v, 10)
 
 
@@ -78,7 +83,7 @@ func _animate() -> void:
 # tinggi isi mengikuti konten, menyusut bila layar penuh
 func _fit() -> void:
 	var rest := card.get_combined_minimum_size().y - scroll.custom_minimum_size.y
-	var want := minf(body.get_combined_minimum_size().y, get_viewport_rect().size.y - rest - 40)
+	var want := minf(body.get_parent().get_combined_minimum_size().y, get_viewport_rect().size.y - rest - 40)
 	if absf(want - scroll.custom_minimum_size.y) > 0.5:
 		scroll.custom_minimum_size.y = want
 		card.reset_size()
