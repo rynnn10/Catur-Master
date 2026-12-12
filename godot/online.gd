@@ -55,13 +55,23 @@ func _next() -> void:
 		return
 	_busy = true
 	var job: Dictionary = _queue.pop_front()
+	_send(job, 3)
+
+
+# jaringan yang sesaat gagal dicoba lagi sebelum dilaporkan ke pemain
+func _send(job: Dictionary, tries: int) -> void:
 	var http := HTTPRequest.new()
 	http.timeout = 25
 	add_child(http)
 	http.request_completed.connect(func(result, code, _headers, body):
 		http.queue_free()
-		_busy = false
 		var reply = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+		if not reply is Dictionary:
+			print("mabar: hasil=%d http=%d sisa=%d" % [result, code, tries - 1])
+			if tries > 1 and job.ticket == _session:
+				get_tree().create_timer(1.0).timeout.connect(_send.bind(job, tries - 1))
+				return
+		_busy = false
 		if job.ticket == _session:
 			if reply is Dictionary and reply.get("ok", false):
 				job.done.call(reply)
@@ -72,6 +82,34 @@ func _next() -> void:
 		http.queue_free()
 		_busy = false
 		job.failed.call("network")
+
+
+# Satu permintaan ke server internet, di luar antrean room (skor, profil, teman).
+func api(action: String, params: Dictionary, done: Callable, tries := 3) -> void:
+	if server == "":
+		done.call({"ok": false, "error": "network"})
+		return
+	var query := {"action": action, "id": game.player_id(), "name": str(game.pref("nama", ""))}
+	query.merge(params, true)
+	var parts := PackedStringArray()
+	for key in query:
+		parts.append(key + "=" + str(query[key]).uri_encode())
+	var http := HTTPRequest.new()
+	http.timeout = 25
+	add_child(http)
+	http.request_completed.connect(func(result, code, _headers, body):
+		http.queue_free()
+		var reply = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+		if reply is Dictionary:
+			done.call(reply)
+		elif tries > 1:
+			print("server: hasil=%d http=%d, diulang" % [result, code])
+			get_tree().create_timer(1.0).timeout.connect(api.bind(action, params, done, tries - 1))
+		else:
+			done.call({"ok": false, "error": "network"}))
+	if http.request(server + "?" + "&".join(parts)) != OK:
+		http.queue_free()
+		done.call({"ok": false, "error": "network"})
 
 
 func _ready_server() -> bool:
@@ -121,6 +159,10 @@ func create_popup() -> void:
 func join_popup() -> void:
 	var popup := GamePopup.new(UI.s("Gabung Room", "Join a Room"), "users", UI.PURPLE)
 	_nick_field(popup)
+	UI.label(popup.body, UI.s("Room di WiFi ini", "Rooms on this WiFi"), 14, UI.GOLD, true)
+	popup.body.add_child(Lan.Scanner.new(func(ip: String):
+		popup.close()
+		_enter("http://%s:%d/" % [ip, Lan.PORT], "join", "&room=LAN")))
 	var code := _field(UI.s("Kode room / angka WiFi", "Room code / WiFi number"), "", 15)
 	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
 	popup.body.add_child(code)
@@ -286,7 +328,10 @@ func leaderboard() -> void:
 	if not _ready_server():
 		return
 	game.hint(UI.s("Memuat papan skor…", "Loading scores…"))
-	_call("top", "", func(reply):
+	api("top", {}, func(reply):
+		if not reply.get("ok", false):
+			game.hint(explain(str(reply.get("error", "?"))))
+			return
 		var popup := GamePopup.new(UI.s("Papan Skor", "Leaderboard"), "trophy", UI.AMBER)
 		var top: Array = reply.get("top", [])
 		if top.is_empty():
@@ -298,4 +343,4 @@ func leaderboard() -> void:
 				"#%d  %s%s" % [rank, p.get("n", ""), UI.s("  (kamu)", "  (you)") if p.get("me", false) else ""], color,
 				UI.s("%d poin  •  menang %d  seri %d  kalah %d", "%d pts  •  wins %d  draws %d  losses %d") % [p.get("s", 0), p.get("w", 0), p.get("d", 0), p.get("l", 0)])
 		popup.button(UI.s("Tutup", "Close"), UI.GREY)
-		game.show_popup(popup), func(error): game.hint(explain(error)))
+		game.show_popup(popup))

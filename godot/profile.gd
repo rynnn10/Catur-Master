@@ -1,5 +1,5 @@
 extends Node
-# Profil pemain: nama, avatar atau foto, daerah, dan pencapaian. Semua tersimpan di HP ini saja.
+# Profil pemain: nama, avatar atau foto, daerah, dan pencapaian. Foto hanya di HP; sisanya juga di server (friends.gd).
 
 const PHOTO := "user://foto-profil.png"
 const WILAYAH := "https://wilayah.id/api/"
@@ -160,7 +160,8 @@ func open(instant := false) -> void:
 	_row_button(area, UI.s("Gunakan lokasi saat ini", "Use my current location"), UI.ORANGE, _locate)
 
 	UI.button(p.body, UI.s("Pencapaian", "Achievements") + "  %d/%d" % [_done_count(), ACHIEVEMENTS.size()], UI.AMBER, achievements).mouse_filter = Control.MOUSE_FILTER_PASS
-	p.button(UI.s("Selesai", "Done"), UI.GREEN)
+	UI.button(p.body, UI.s("Teman & ID kamu", "Friends & your ID"), UI.BLUE, game.friends.open).mouse_filter = Control.MOUSE_FILTER_PASS
+	p.button(UI.s("Selesai", "Done"), UI.GREEN, game.friends.sync)
 	game.show_popup(p)
 
 
@@ -258,17 +259,43 @@ func _locate() -> void:
 			return
 	var activity = Engine.get_singleton("AndroidRuntime").getActivity()
 	var manager = activity.getSystemService("location")
-	var providers = manager.getProviders(true)
+	game.hint(UI.s("Mencari lokasi…", "Finding your location…"))
+	# nama sumber ditulis langsung: isi List Java tidak berubah jadi String Godot
 	var best = null
-	for i in providers.size():
-		var found = manager.getLastKnownLocation(providers.get(i))
+	for source in ["fused", "network", "gps", "passive"]:
+		var found = manager.getLastKnownLocation(source)
 		if found != null and (best == null or found.getTime() > best.getTime()):
 			best = found
-	if best == null:
-		game.hint(UI.s("Lokasi belum ada. Nyalakan lokasi, buka Maps sebentar, lalu coba lagi.", "No location yet. Turn location on, open Maps briefly, then retry."))
+	print("lokasi: tersimpan=", best != null)
+	if best != null:
+		_name_place(activity, best)
 		return
+	# belum ada lokasi tersimpan: minta yang baru (Android 11+)
+	var answered := [false]
+	var receive := func(location):
+		if answered[0]:
+			return
+		answered[0] = true
+		print("lokasi: baru=", location != null)
+		if location == null:
+			_no_location()
+		else:
+			_name_place.call_deferred(activity, location)
+	manager.getCurrentLocation("network", null, activity.getMainExecutor(), JavaClassWrapper.create_sam_callback("java.util.function.Consumer", receive))
+	await get_tree().create_timer(15.0).timeout
+	if not answered[0]:
+		answered[0] = true
+		_no_location()
+
+
+func _no_location() -> void:
+	game.hint.call_deferred(UI.s("Lokasi belum ada. Pastikan lokasi nyala, lalu coba lagi.", "No location yet. Make sure location is on, then retry."))
+
+
+func _name_place(activity, location) -> void:
 	var geocoder = JavaClassWrapper.wrap("android.location.Geocoder").Geocoder(activity)
-	var list = geocoder.getFromLocation(best.getLatitude(), best.getLongitude(), 1)
+	var list = geocoder.getFromLocation(location.getLatitude(), location.getLongitude(), 1)
+	print("lokasi: nama=", list != null and list.size() > 0)
 	if list == null or list.size() == 0:
 		game.hint(UI.s("Nama daerah tidak ditemukan. Periksa internet.", "Could not name this place. Check your internet."))
 		return
@@ -282,6 +309,7 @@ func _locate() -> void:
 	game.set_pref("kode_provinsi", null)
 	_fill_chip()
 	open(true)
+	game.hint(UI.s("Lokasi terisi: ", "Location set: ") + _place())
 
 
 # ---------- foto ----------

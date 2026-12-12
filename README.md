@@ -9,7 +9,8 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - **Lawan komputer**, 6 tingkat dari Pemula sampai Grandmaster.
 - **2 pemain** di satu HP.
 - **Mabar lewat internet** dengan kode room 5 angka, skor, dan papan peringkat.
-- **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor).
+- **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor); room yang terbuka ditemukan otomatis.
+- **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima.
 - **Menonton** mabar orang lain saat room sudah penuh.
 - **Profil**: nama, 18 avatar atau foto sendiri, daerah (negara, provinsi, kabupaten/kota, atau lokasi saat ini), 12 pencapaian.
 - 8 tema papan, 5 lagu latar, efek suara, getar, 3 sudut kamera, urungkan langkah.
@@ -24,7 +25,7 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 
 **Mabar internet:** Mabar > Buat room > Lewat internet, lalu kirim kodenya. Teman memilih Gabung room, mengetik kode, lalu Gabung lewat internet.
 
-**Mabar satu WiFi:** sambungkan kedua HP ke WiFi yang sama (boleh hotspot salah satu HP). Pembuat room memilih Buat room > Satu WiFi, lalu muncul alamat seperti `192.168.43.1`. Lawan memilih Gabung room, mengetik alamat itu (atau angka terakhirnya saja), lalu Gabung satu WiFi. HP pembuat room harus tetap membuka game.
+**Mabar satu WiFi:** sambungkan kedua HP ke WiFi yang sama (boleh hotspot salah satu HP). Pembuat room memilih Buat room > Satu WiFi, lalu muncul alamat seperti `192.168.43.1`. Lawan memilih Gabung room lalu mengetuk room yang muncul. Kalau tidak muncul, ketik alamat itu (atau angka terakhirnya saja), lalu Gabung satu WiFi. HP pembuat room harus tetap membuka game.
 
 ## Bahasa pemrograman
 
@@ -50,10 +51,11 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 | `godot/online.gd` | Klien mabar: buat, gabung, tonton, lalu menanyakan keadaan tiap 2 detik. |
 | `godot/lan.gd` | Server kecil di HP pembuat room untuk mabar satu WiFi (port 8642), protokolnya sama dengan server internet. |
 | `godot/profile.gd` | Profil, foto, daerah, dan pencapaian. |
+| `godot/friends.gd` | ID pemain, daftar teman, salinan profil di server, pemulihan dengan kode cadangan. |
 | `godot/update.gd` | Memeriksa rilis GitHub, mengunduh APK, membuka pemasang Android, membagikan aplikasi. |
 | `server/Code.gs` | Server internet: memeriksa sahnya tiap langkah dan menghitung skor, jadi HP pemain tidak bisa mengubah hasil. |
 
-**Data pribadi.** Profil, foto, daerah, dan pencapaian hanya tersimpan di HP. Server mabar menerima ID acak, nama pemain, dan langkah. Daftar provinsi dan kabupaten diambil dari [wilayah.id](https://wilayah.id). Lokasi hanya dibaca saat tombol lokasi ditekan, lalu diterjemahkan menjadi nama daerah oleh layanan Geocoder Android.
+**Data pribadi.** Foto hanya tersimpan di HP. Nama, avatar, daerah, dan pencapaian juga disimpan di server (Google Apps Script) saat profil disimpan; teman yang kamu terima bisa melihat nama, avatar, daerah, dan skormu. Daftar provinsi dan kabupaten diambil dari [wilayah.id](https://wilayah.id). Lokasi hanya dibaca saat tombol lokasi ditekan, lalu diterjemahkan menjadi nama daerah oleh layanan Geocoder Android.
 
 ## Untuk pengembang
 

@@ -31,8 +31,10 @@ function fail(code) {
 function route(p) {
   var id = String(p.id || "");
   if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) fail("id");
-  var name = String(p.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16) || "Pemain";
+  var name = clean(p.name, 16) || "Pemain";
   if (p.action === "top") return { ok: true, top: leaderboard(id) };
+  if (p.action === "profile_get") return profileGet(id);
+  if (/^(profile_save|friends|friend_add|friend_accept|friend_remove)$/.test(p.action)) return social(p, id, name);
   if (p.action === "create") return create(id, name);
 
   var room = loadRoom(String(p.room || ""));
@@ -54,6 +56,96 @@ function route(p) {
   } else if (p.action === "move") fail("over");
   saveRoom(room);
   return view(room, me);
+}
+
+function clean(text, max) {
+  return String(text || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max);
+}
+
+// ---------- profil & teman ----------
+// p:<id rahasia> = skor + profil pemain; c:<ID teman> = id rahasianya (tidak pernah dikirim ke pemain lain).
+// ponytail: Script Properties muat kira-kira 1.000 pemain; lewat itu pindah ke Spreadsheet.
+
+var MAX_FRIENDS = 30;
+
+function readPlayer(store, id) {
+  var player = JSON.parse(store.getProperty("p:" + id) || '{"s":0,"w":0,"d":0,"l":0}');
+  player.f = player.f || [];
+  player.r = player.r || [];
+  return player;
+}
+
+function writePlayer(store, id, player) {
+  store.setProperty("p:" + id, JSON.stringify(player));
+}
+
+function newCode(store) {
+  var letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var code;
+  do {
+    code = "";
+    for (var i = 0; i < 8; i++) code += letters.charAt(Math.floor(Math.random() * letters.length));
+  } while (store.getProperty("c:" + code));
+  return code;
+}
+
+function drop(list, code) {
+  return list.filter(function (c) { return c !== code; });
+}
+
+function befriend(me, them) {
+  if (me.f.length >= MAX_FRIENDS || them.f.length >= MAX_FRIENDS) fail("many");
+  me.r = drop(me.r, them.c);
+  them.r = drop(them.r, me.c);
+  me.f = drop(me.f, them.c).concat(them.c);
+  them.f = drop(them.f, me.c).concat(me.c);
+}
+
+function social(p, id, name) {
+  var store = PropertiesService.getScriptProperties();
+  var me = readPlayer(store, id);
+  if (!me.c) {
+    me.c = newCode(store);
+    store.setProperty("c:" + me.c, id);
+  }
+  me.n = name;
+  if (p.avatar !== undefined) {
+    me.a = Math.max(-1, Math.min(17, Math.floor(Number(p.avatar) || 0)));
+    me.g = clean(p.negara, 2);
+    me.v = clean(p.provinsi, 40);
+    me.k = clean(p.kota, 40);
+    me.st = clean(p.stat, 300);
+  }
+  if (/^friend_/.test(p.action)) {
+    var code = clean(p.friend, 8).toUpperCase();
+    if (code === me.c) fail("self");
+    var other = store.getProperty("c:" + code) || fail("nofriend");
+    var them = readPlayer(store, other);
+    if (p.action === "friend_remove") {
+      me.f = drop(me.f, code);
+      me.r = drop(me.r, code);
+      them.f = drop(them.f, me.c);
+      them.r = drop(them.r, me.c);
+    } else if (me.r.indexOf(code) >= 0) {
+      befriend(me, them); // dia sudah meminta lebih dulu
+    } else if (p.action === "friend_add" && me.f.indexOf(code) < 0) {
+      them.r = drop(them.r, me.c).concat(me.c).slice(-MAX_FRIENDS);
+    }
+    writePlayer(store, other, them);
+  }
+  writePlayer(store, id, me);
+  var card = function (code) {
+    var other = store.getProperty("c:" + code);
+    var o = other ? readPlayer(store, other) : {};
+    return { c: code, n: o.n, a: o.a, v: o.v, k: o.k, s: o.s, w: o.w };
+  };
+  return { ok: true, code: me.c, friends: me.f.map(card), requests: me.r.map(card) };
+}
+
+function profileGet(id) {
+  var store = PropertiesService.getScriptProperties();
+  var me = store.getProperty("p:" + id) ? readPlayer(store, id) : null;
+  return { ok: true, profile: me && { n: me.n, a: me.a, g: me.g, v: me.v, k: me.k, st: me.st } };
 }
 
 function create(id, name) {
@@ -155,6 +247,7 @@ function leaderboard(id) {
       var p = JSON.parse(all[k]);
       return { n: p.n, s: p.s, w: p.w, d: p.d, l: p.l, me: k === "p:" + id };
     })
+    .filter(function (p) { return p.w + p.d + p.l > 0; }) // yang baru punya profil belum masuk papan
     .sort(function (a, b) { return b.s - a.s || b.w - a.w; });
   return list.map(function (p, i) { p.rank = i + 1; return p; })
     .filter(function (p) { return p.rank <= 20 || p.me; });

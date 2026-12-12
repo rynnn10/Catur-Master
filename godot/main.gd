@@ -10,6 +10,7 @@ const Sfx := preload("res://sfx.gd")
 const Online := preload("res://online.gd")
 const Update := preload("res://update.gd")
 const Profile := preload("res://profile.gd")
+const Friends := preload("res://friends.gd")
 const PAGE := Update.PAGE
 
 var config := ConfigFile.new()
@@ -18,6 +19,7 @@ var sound: Node
 var online: Node
 var updater: Node
 var profile: Node
+var friends: Node
 var board: Node3D
 var layer := CanvasLayer.new()
 var root: Control
@@ -87,6 +89,9 @@ func _ready() -> void:
 	profile = Profile.new()
 	profile.game = self
 	add_child(profile)
+	friends = Friends.new()
+	friends.game = self
+	add_child(friends)
 	_build_ui()
 	show_menu()
 	_intro()
@@ -677,8 +682,8 @@ func show_guide() -> void:
 	_piece_row(army, 1, UI.s("Pion  •  1 poin", "Pawn  •  1 pt"), UI.s("Maju 1 (2 dari awal), makan menyerong", "Forward 1 (2 from start), captures diagonally"))
 	UI.section(p.body, "sparkle", UI.s("Jurus khusus", "Special moves"), UI.PURPLE, UI.s("• Rokade: raja geser 2 kotak ke arah benteng, jika keduanya belum pernah jalan, jalur kosong, dan raja tidak sedang atau melewati skak.\n• En passant: pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.\n• Promosi: pion di ujung papan berubah jadi bidak lain.",
 		"• Castling: move the king 2 squares toward a rook if neither has moved, the path is empty, and the king is not in or through check.\n• En passant: an enemy pawn that just advanced 2 squares beside yours can be captured diagonally, that turn only.\n• Promotion: a pawn reaching the far side becomes another piece."))
-	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Satu WiFi: main tanpa internet, tanpa skor\n• Room penuh: bisa ikut menonton\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
-		"• Create a room and send the code to a friend\n• Same WiFi: play without internet, no score\n• Room full: you can watch\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
+	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Satu WiFi: main tanpa internet, tanpa skor\n• Room penuh: bisa ikut menonton\n• Teman: buka profil, lalu tukar ID\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
+		"• Create a room and send the code to a friend\n• Same WiFi: play without internet, no score\n• Room full: you can watch\n• Friends: open your profile and swap IDs\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
 	UI.section(p.body, "handshake", UI.s("Seri", "Draws"), UI.GREY, UI.s("Pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah.", "Stalemate, insufficient material, threefold repetition, or 50 moves."))
 	UI.section(p.body, "crown", UI.s("Tips juara", "Winning tips"), UI.PINK, UI.s("• Kuasai kotak tengah\n• Keluarkan kuda dan gajah lebih awal\n• Amankan raja dengan rokade",
 		"• Control the centre\n• Develop knights and bishops early\n• Castle to protect your king"))

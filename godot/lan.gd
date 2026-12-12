@@ -3,12 +3,16 @@ extends Node
 # dengan server/Code.gs, jadi online.gd dipakai apa adanya. Satu room per HP, tanpa skor.
 
 const PORT := 8642
+const BEACON_PORT := 8643 # siaran "ada room" supaya HP lain menemukannya sendiri
+const TAG := "CATURMASTER"
 const IDLE_MS := 120000
 const RESULTS := ["", "checkmate", "stalemate", "material", "fifty"]
 
 var room := {} # {} = belum ada room
 var _server := TCPServer.new()
 var _clients: Array = [] # [peer, teks, waktu masuk]
+var _beacon := PacketPeerUDP.new()
+var _next_beacon := 0
 
 
 func start() -> bool:
@@ -37,7 +41,21 @@ static func resolve(text: String, mine: Array) -> String:
 	return ""
 
 
+func _announce() -> void:
+	if room.is_empty() or room.status == "done" or Time.get_ticks_msec() < _next_beacon:
+		return
+	_next_beacon = Time.get_ticks_msec() + 1000
+	_beacon.set_broadcast_enabled(true)
+	var targets := ["255.255.255.255"]
+	for ip in addresses():
+		targets.append(ip.get_slice(".", 0) + "." + ip.get_slice(".", 1) + "." + ip.get_slice(".", 2) + ".255")
+	for target in targets:
+		_beacon.set_dest_address(target, BEACON_PORT)
+		_beacon.put_packet(("%s|%s|%s" % [TAG, room.status, room.names.w]).to_utf8_buffer())
+
+
 func _process(_delta: float) -> void:
+	_announce()
 	while _server.is_listening() and _server.is_connection_available():
 		_clients.append([_server.take_connection(), "", Time.get_ticks_msec()])
 	for c in _clients.duplicate():
@@ -145,3 +163,50 @@ func _finish(winner: String, result: String) -> void:
 	room.status = "done"
 	room.winner = winner if winner != "" else null
 	room.result = result
+
+
+# Daftar room yang sedang terbuka di WiFi yang sama; ketuk untuk bergabung.
+class Scanner extends VBoxContainer:
+	var _udp := PacketPeerUDP.new()
+	var _rooms := {} # ip -> [tombol, terakhir terdengar]
+	var _empty: Label
+	var _lock = null
+	var _chosen: Callable
+
+	func _init(chosen: Callable) -> void:
+		_chosen = chosen
+
+	func _ready() -> void:
+		_empty = UI.label(self, UI.s("Mencari…", "Searching…"), 13, UI.TEXT)
+		if Engine.has_singleton("AndroidRuntime"): # sebagian HP membuang siaran tanpa kunci ini
+			var activity = Engine.get_singleton("AndroidRuntime").getActivity()
+			_lock = activity.getApplicationContext().getSystemService("wifi").createMulticastLock("catur")
+			_lock.acquire()
+		if _udp.bind(BEACON_PORT) != OK:
+			_empty.text = UI.s("Tidak bisa mencari, ketik angkanya.", "Cannot search, type the number.")
+
+	func _process(_delta: float) -> void:
+		var now := Time.get_ticks_msec()
+		while _udp.is_bound() and _udp.get_available_packet_count() > 0:
+			var text := _udp.get_packet().get_string_from_utf8().left(80)
+			var ip := _udp.get_packet_ip()
+			if not text.begins_with(TAG + "|"):
+				continue
+			if not _rooms.has(ip):
+				var button := UI.button(self, "", UI.SKY, _chosen.bind(ip))
+				button.add_theme_font_size_override("font_size", 14)
+				button.mouse_filter = Control.MOUSE_FILTER_PASS
+				_rooms[ip] = [button, now]
+			_rooms[ip][1] = now
+			_rooms[ip][0].text = "%s  •  %s" % [text.get_slice("|", 2).left(16),
+				UI.s("menunggu lawan", "waiting") if text.get_slice("|", 1) == "waiting" else UI.s("penuh, bisa nonton", "full, watch")]
+		for ip in _rooms.keys():
+			if now - _rooms[ip][1] > 4000:
+				_rooms[ip][0].queue_free()
+				_rooms.erase(ip)
+		_empty.visible = _rooms.is_empty()
+
+	func _exit_tree() -> void:
+		_udp.close()
+		if _lock != null:
+			_lock.release()

@@ -52,6 +52,10 @@ func lan(a: Node, b: Node) -> void:
 	check(await until(func(): return b.moves.size() == 1, 10), "langkah WiFi sampai")
 	play(b, [[12, 28]])
 	check(await until(func(): return a.moves.size() == 2, 10), "balasan WiFi sampai")
+	var scanner: Node = a.online.Lan.Scanner.new(func(_ip): pass)
+	c.add_child(scanner)
+	check(await until(func(): return not scanner._rooms.is_empty(), 10), "room WiFi ditemukan sendiri")
+	scanner.queue_free()
 	c.online._enter(address, "join", "&room=LAN")
 	check(await until(func(): return is_instance_valid(c.popup), 10), "room penuh menawarkan nonton")
 	c.online._enter(address, "watch", "&room=LAN")
@@ -103,6 +107,9 @@ func _ready() -> void:
 	a.show_menu()
 
 	var b := open_app("user://uji-b.cfg")
+	a.online.leaderboard() # sebelum pernah masuk room: dulu selalu "tidak terhubung"
+	check(await until(func(): return is_instance_valid(a.popup)), "papan skor sebelum masuk room")
+	a.dismiss()
 	a.set_pref("nama", "UjiA")
 	b.set_pref("nama", "UjiB")
 	a.online._enter(a.online.server, "create", "")
