@@ -23,7 +23,6 @@ if (Get-Command adb -ErrorAction SilentlyContinue) {
     foreach ($hp in @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -notlike "emulator-*" })) {
         adb -s $hp install -r godot/build/CaturMaster.apk
         Assert-Ok "pasang ke $hp"
-        adb -s $hp shell monkey -p com.riyan.caturmaster -c android.intent.category.LAUNCHER 1 | Out-Null
     }
 }
 
