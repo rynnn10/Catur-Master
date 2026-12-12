@@ -12,7 +12,7 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor); room yang terbuka ditemukan otomatis.
 - **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima; profil teman dan pemain di papan skor bisa dikunjungi.
 - **Pesan dan emot** ke lawan, tampil di meja pertandingan.
-- **Suasana meja**: dua pemain 3D duduk berhadapan dan menggerakkan tangan saat melangkah.
+- **Suasana meja**: dua pemain 3D duduk berhadapan, meraih dan memindahkan bidak dengan tangan berjari.
 - **Menonton** mabar orang lain saat room sudah penuh.
 - **Profil**: nama, 18 avatar atau foto sendiri, daerah (negara, provinsi, kabupaten/kota, atau lokasi saat ini), 12 pencapaian.
 - 8 tema papan, 5 lagu latar, efek suara, getar, 3 sudut kamera, urungkan langkah.
@@ -54,7 +54,8 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 | `godot/lan.gd` | Server kecil di HP pembuat room untuk mabar satu WiFi (port 8642), protokolnya sama dengan server internet. |
 | `godot/profile.gd` | Profil, foto, daerah, dan pencapaian. |
 | `godot/friends.gd` | ID pemain, daftar teman, kunjungan profil, salinan profil di server, kode cadangan. |
-| `godot/table.gd` | Meja dan dua pemain 3D. |
+| `godot/table.gd` | Meja dan dua pemain 3D, gerak lengan dan jari. |
+| `godot/models/` | Model orang karya [Quaternius](https://quaternius.com), lisensi CC0. |
 | `godot/fire.gd` | Sambungan Firebase untuk mengantar langkah dan pesan lebih cepat, lihat `server/FIREBASE.md`. |
 | `godot/update.gd` | Memeriksa rilis GitHub, mengunduh APK, membuka pemasang Android, membagikan aplikasi. |
 | `server/Code.gs` | Server internet: memeriksa sahnya tiap langkah dan menghitung skor, jadi HP pemain tidak bisa mengubah hasil. |

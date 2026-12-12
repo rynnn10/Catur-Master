@@ -67,6 +67,14 @@ func lan(a: Node, b: Node) -> void:
 	check(b.moves.size() == 3, "server yang tertinggal tidak memundurkan")
 	play(a, [[62, 45]])
 	check(await until(func(): return a.moves == b.moves, 10), "langkah ketiga sampai")
+	# lengan pemain meja: pergelangan sampai ke tujuan yang terjangkau
+	var table: Node3D = a.board.table
+	var bones: Skeleton3D = table._players[1].bones
+	var arm: Dictionary = table._players[1].arms[0]
+	var goal: Vector3 = bones.global_transform * bones.get_bone_global_pose(arm.upper).origin + Vector3(0.4, -1.2, 1.4)
+	table._solve(bones, arm, goal, Vector3.DOWN)
+	var miss := (bones.global_transform * bones.get_bone_global_pose(arm.wrist).origin).distance_to(goal)
+	check(miss < 0.1, "tangan pemain sampai ke tujuan, selisih %.2f" % miss)
 	c.online._enter(address, "join", "&room=LAN")
 	check(await until(func(): return is_instance_valid(c.popup), 10), "room penuh menawarkan nonton")
 	c.online._enter(address, "watch", "&room=LAN")

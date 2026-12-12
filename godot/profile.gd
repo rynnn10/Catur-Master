@@ -177,9 +177,7 @@ func open(instant := false) -> void:
 			_line(area, UI.s("Provinsi", "Province") if key == "provinsi" else UI.s("Kota", "City")).add_child(field)
 	_row_button(area, UI.s("Gunakan lokasi saat ini", "Use my current location"), UI.ORANGE, _locate)
 
-	var more := UI.row(p.body, 8)
-	_row_button(more, UI.s("Pencapaian", "Achievements"), UI.AMBER, achievements)
-	_row_button(more, UI.s("Teman", "Friends"), UI.BLUE, game.friends.open)
+	_row_button(p.body, UI.s("Pencapaian", "Achievements"), UI.AMBER, achievements)
 	p.button(UI.s("Selesai", "Done"), UI.GREEN, game.friends.sync)
 	game.show_popup(p)
 
