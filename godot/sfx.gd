@@ -165,7 +165,7 @@ static func _compose(index: int) -> AudioStreamWAV:
 					_tone(b, f, at, beat * 1.2, 2, .12, f)
 	var s := _wav(b, b.size(), 30000)
 	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	s.loop_end = b.size()
+	s.loop_end = b.size() - 1 # Godot membaca sampai termasuk loop_end; lewat satu = HP crash
 	return s
 
 

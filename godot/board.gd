@@ -467,8 +467,8 @@ func _piece_transform(i: int, ease_t: float, seconds: float) -> Transform3D:
 	elif i == selected:
 		at.y = 0.28 + 0.07 * sin(seconds * 5)
 	var angle := PI if pieces[i] < 0 else 0.0
-	if type == Chess.N:
-		angle += deg_to_rad(62) # serong supaya profil kuda terlihat
+	if type == Chess.N: # profil selalu menghadap kiri layar, dari sudut kamera mana pun
+		angle = atan2(_camera.position.x, _camera.position.z) + PI / 2
 	return Transform3D(Basis(Vector3.UP, angle), at)
 
 
