@@ -29,7 +29,7 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 
 Pindai untuk mengunduh APK versi terbaru, atau bagikan [video promosinya](promosi/CaturMaster-promo.mp4). Keduanya dibuat ulang dengan `python promosi/buat.py`.
 
-<img src="promosi/qr-unduh.png" width="200" alt="QR unduh Catur Master">
+<img src="promosi/poster-unduh.png" width="300" alt="Poster dan QR unduh Catur Master">
 
 ## Cara bermain
 
