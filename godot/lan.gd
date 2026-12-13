@@ -6,6 +6,8 @@ const PORT := 8642
 const BEACON_PORT := 8643 # siaran "ada room" supaya HP lain menemukannya sendiri
 const TAG := "CATURMASTER"
 const IDLE_MS := 120000
+# [detik per pemain, tambahan per langkah]; sama dengan CLOCKS di server/Code.gs
+const CLOCKS := [[0, 0], [180, 2], [600, 0], [900, 10], [1800, 0]]
 const RESULTS := ["", "checkmate", "stalemate", "material", "fifty"]
 
 var room := {} # {} = belum ada room
@@ -95,7 +97,7 @@ func handle(q: Dictionary) -> Dictionary:
 		nick = "Pemain"
 	var action := str(q.get("action", ""))
 	if action == "create":
-		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "look": [clampi(int(str(q.get("theme", "0"))), 0, 99), clampi(int(str(q.get("venue", "0"))), 0, 3)], "chat": [], "watch": {}, "seen": {}, "moves": [], "result": null, "winner": null}
+		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "tc": clampi(int(str(q.get("clock", "0"))), 0, CLOCKS.size() - 1), "time": {}, "at": 0, "look": [clampi(int(str(q.get("theme", "0"))), 0, 99), clampi(int(str(q.get("venue", "0"))), 0, 3)], "chat": [], "watch": {}, "seen": {}, "moves": [], "result": null, "winner": null}
 		return _view("w")
 	if room.is_empty():
 		return _fail("room")
@@ -120,11 +122,14 @@ func handle(q: Dictionary) -> Dictionary:
 					room[key].w = room[key].b
 					room[key].b = swap
 		room.status = "playing"
+		room.time = {"w": CLOCKS[room.tc][0] * 1000, "b": CLOCKS[room.tc][0] * 1000}
 		room.seen = {"w": Time.get_ticks_msec(), "b": Time.get_ticks_msec()}
 	var me := "w" if room.ids.w == id else "b" if room.ids.get("b") == id else ""
 	if me == "":
 		return _fail("player")
 	var foe := "b" if me == "w" else "w"
+	if _flag(): # waktu habis diputuskan sebelum apa pun
+		return _view(me)
 	if action == "chat":
 		room.chat.append({"k": str(q.get("k", "")).left(12), "c": me, "e": clampi(int(str(q.get("emo", "-1"))), -1, 5), "t": str(q.get("text", "")).left(60)})
 		room.chat = room.chat.slice(-20)
@@ -153,12 +158,37 @@ static func _char(q: Dictionary) -> int:
 	return clampi(int(str(q.get("char", "0"))), 0, 4)
 
 
+# sisa waktu dalam milidetik; jam berjalan sesudah langkah pertama
+func _left(color: String) -> int:
+	if room.time.is_empty():
+		return CLOCKS[room.tc][0] * 1000
+	var running: bool = room.status == "playing" and not room.moves.is_empty() and color == ("b" if room.moves.size() % 2 else "w")
+	return maxi(0, room.time[color] - (Time.get_ticks_msec() - room.at if running else 0))
+
+
+func _flag() -> bool:
+	var turn := "b" if room.moves.size() % 2 else "w"
+	if room.tc == 0 or room.status != "playing" or room.moves.is_empty() or _left(turn) > 0:
+		return false
+	room.time[turn] = 0
+	var winner := "w" if turn == "b" else "b"
+	var position := Chess.start()
+	for m in room.moves:
+		position.make(m)
+	var sign := 1 if winner == "w" else -1
+	if Array(position.board).filter(func(v): return v * sign > 0).size() == 1:
+		_finish("", "flagdraw")
+	else:
+		_finish(winner, "flag")
+	return true
+
+
 func _view(me: String) -> Dictionary:
 	var watchers: Array = []
 	for w in room.watch.values():
 		if Time.get_ticks_msec() - w.t < 20000:
 			watchers.append({"n": w.n, "c": w.c})
-	return {"watchers": watchers, "theme": room.look[0], "venue": room.look[1], "ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
+	return {"watchers": watchers, "tc": room.tc, "clock": [_left("w"), _left("b")], "theme": room.look[0], "venue": room.look[1], "ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
 		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner, "chat": room.chat, "wc": room.codes.w, "bc": room.codes.get("b"), "wk": room.chars.w, "bk": room.chars.get("b"), "spin": room.spin}
 
 
@@ -175,6 +205,10 @@ func _play(me: String, n: int, m: int) -> String:
 	if m < 0 or not position.legal(Chess.from_of(m)).has(m):
 		return "illegal"
 	position.make(m)
+	if room.tc > 0:
+		if not room.moves.is_empty():
+			room.time[me] = _left(me) + CLOCKS[room.tc][1] * 1000
+		room.at = Time.get_ticks_msec()
 	room.moves.append(m)
 	var result := position.result()
 	if result == Chess.PLAYING and seen.get(position.key(), 0) >= 2:

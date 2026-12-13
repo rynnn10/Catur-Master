@@ -65,6 +65,8 @@ var result_button: Button
 var watch_button: Button
 var theme_button: Button
 var room_look: Array = [0, 0] # [tema papan, tempat] milik room mabar
+var tc := 0 # pilihan jam di Lan.CLOCKS; 0 = tanpa batas waktu
+var clock := [0.0, 0.0] # sisa detik putih, hitam
 var _finished := Callable() # memunculkan lagi popup hasil
 var last_back := -10000
 var threads: Array = []
@@ -441,6 +443,8 @@ func hint(message: String) -> void:
 
 
 func show_menu(animate := true) -> void:
+	if playing and mode != ONLINE and not over:
+		save_game() # sisa waktu ikut tersimpan
 	generation += 1
 	dismiss()
 	online.leave()
@@ -555,7 +559,7 @@ func replay_popup(count := 1, instant := false) -> void:
 		lines.append("%s: %c%d %s %c%d" % [color_name(before.turn), 97 + from % 8, 8 - from / 8, UI.s("ke", "to"), 97 + to % 8, 8 - to / 8])
 	var data := {"cols": 8, "rows": 8, "pieces": pieces, "steps": steps}
 	var last: Chess = states.back()
-	if over and last.in_check():
+	if over and last.result() == Chess.MATE:
 		data["danger"] = cell.call(last.kings[0 if last.turn == 1 else 1])
 		data["caption"] = UI.s("SKAKMAT!", "CHECKMATE!")
 	var p := GamePopup.new(UI.s("Langkah Penentu", "Deciding Move") if over else UI.s("Putar Ulang", "Replay"), "book", UI.AMBER)
@@ -896,6 +900,7 @@ func new_game(new_mode: int) -> void:
 	mode = new_mode
 	player = pref("color", 1)
 	moves.clear()
+	clock_set(pref("waktu", 0))
 	open_game()
 	sound.clip("gmmulai.mp3")
 
@@ -914,6 +919,10 @@ func resume_game() -> void:
 			return
 		position.make(m)
 		moves.append(m)
+	var saved: Array = pref("jam", [0, 0.0, 0.0])
+	clock_set(saved[0])
+	if tc > 0:
+		clock = [saved[1], saved[2]]
 	open_game()
 
 
@@ -1141,6 +1150,8 @@ func finish_online(result: String, winner: int) -> void:
 	var won := winner == online_color
 	var message := UI.s("Lawan menghilang terlalu lama.", "A player was away too long.") if result == "timeout" \
 		else UI.s("Salah satu pemain menyerah.", "A player resigned.") if result == "resign" \
+		else UI.s("Waktu habis.", "Time ran out.") if result == "flag" \
+		else UI.s("Waktu habis, tetapi lawan tinggal raja: seri.", "Time ran out, but the rival has only a king: draw.") if result == "flagdraw" \
 		else UI.s("Permainan selesai.", "Game over.")
 	if winner != 0:
 		message += "\n" + color_name(winner) + UI.s(" menang.", " wins.")
@@ -1156,6 +1167,7 @@ func save_game() -> void:
 		set_pref("moves", null)
 	else:
 		config.set_value("catur", "mode", mode)
+		config.set_value("catur", "jam", [tc, clock[0], clock[1]])
 		set_pref("moves", ",".join(moves.map(func(m): return str(m))))
 
 
@@ -1292,6 +1304,8 @@ func apply_move(m: int) -> void:
 			profile.add("rokade")
 		if Chess.promo_of(m) != 0:
 			profile.add("promosi")
+	if tc > 0 and not moves.is_empty():
+		clock[0 if before.turn == 1 else 1] += online.Lan.CLOCKS[tc][1]
 	moves.append(m)
 	states.append(next)
 	selected = -1
@@ -1422,7 +1436,7 @@ func think() -> void:
 func _thought(thread: Thread, ticket: int, m: int) -> void:
 	thread.wait_to_finish()
 	threads.erase(thread)
-	if ticket == generation and m >= 0:
+	if ticket == generation and m >= 0 and not over:
 		apply_move(m)
 
 
@@ -1438,6 +1452,60 @@ func undo() -> void:
 	open_game()
 	camera_step = step
 	sound.fx("undo")
+
+
+# ---------- jam catur ----------
+
+func clock_set(index: int) -> void:
+	tc = clampi(index, 0, online.Lan.CLOCKS.size() - 1)
+	clock = [float(online.Lan.CLOCKS[tc][0]), float(online.Lan.CLOCKS[tc][0])]
+
+
+func clock_choices(parent: Node) -> void:
+	_choices(parent, "flag", UI.s("Waktu per pemain", "Time per player"), UI.ORANGE,
+		[UI.s("Tanpa waktu", "No clock"), "3+2 Blitz", UI.s("10 menit", "10 minutes"), "15+10 Rapid", UI.s("30 menit", "30 minutes")],
+		pref("waktu", 0), 2, func(i): set_pref("waktu", i))
+	UI.label(parent, UI.s("15+10 = 15 menit per pemain, tambah 10 detik tiap langkah. Paling pas untuk santai maupun serius.",
+		"15+10 = 15 minutes each, plus 10 seconds a move. Good for casual and serious games."), 12, UI.TEXT)
+
+
+# Jam berjalan untuk pemain yang gilirannya, sesudah langkah pertama. Lawan komputer dan 2 pemain: berhenti saat popup terbuka.
+func _process(delta: float) -> void:
+	if captured == null:
+		return
+	var side := 0 if not playing or current().turn == 1 else 1
+	if tc > 0 and playing and not over and not moves.is_empty() and not (mode != ONLINE and is_instance_valid(popup)):
+		var before: float = clock[side]
+		clock[side] = maxf(0.0, before - minf(delta, 0.5))
+		if clock[side] < 10.0 and ceili(clock[side]) != ceili(before) and not waiting_turn():
+			sound.fx("tick")
+		if clock[side] == 0.0 and mode != ONLINE: # di mabar, server yang memutuskan
+			_flag()
+	var shown := ["", ""]
+	if tc > 0:
+		for i in 2:
+			var left := ceili(clock[i])
+			@warning_ignore("integer_division")
+			shown[i] = "%d:%02d" % [left / 60, left % 60]
+	if shown != captured.times or side != captured.turn:
+		captured.times = shown
+		captured.turn = side
+		captured.low = [clock[0] < 10.0, clock[1] < 10.0]
+		captured.queue_redraw()
+
+
+# waktu habis: kalah, kecuali lawan tinggal raja saja (seri)
+func _flag() -> void:
+	over = true
+	var winner := -current().turn
+	var draw := Array(current().board).filter(func(v): return v * winner > 0).size() == 1
+	save_game()
+	refresh(-1)
+	_record(0 if draw else winner, false)
+	celebrate(UI.s("Hasil Seri", "Draw") if draw else UI.s("Waktu Habis!", "Time's Up!"),
+		UI.s("Waktu habis, tetapi lawan tinggal raja: seri.", "Time ran out, but the rival has only a king: draw.") if draw
+		else color_name(winner) + UI.s(" menang karena waktu lawan habis.", " wins on time."),
+		not draw and (mode == PVP or winner == player), not draw)
 
 
 # ---------- siklus hidup ----------

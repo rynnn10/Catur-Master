@@ -56,7 +56,7 @@ static func explain(code: String) -> String:
 
 
 func _call(action: String, extra: String, done: Callable, failed: Callable) -> void:
-	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s&char=%d&spin=%d&theme=%d&venue=%d%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), game.setup.mine(), int(fair), int(game.pref("theme", 0)), int(game.pref("suasana", 0)), extra],
+	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s&char=%d&spin=%d&theme=%d&venue=%d&clock=%d%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), game.setup.mine(), int(fair), int(game.pref("theme", 0)), int(game.pref("suasana", 0)), int(game.pref("waktu", 0)), extra],
 		"ticket": _session, "done": done, "failed": failed})
 	_next()
 
@@ -177,6 +177,7 @@ func create_popup() -> void:
 	var popup := GamePopup.new(UI.s("Buat Room", "Create a Room"), "star", UI.GREEN)
 	_nick_field(popup)
 	UI.label(popup.body, UI.s("Tema dan tempat pilihanmu dipakai semua pemain dan penonton room ini.", "Your theme and venue apply to everyone in this room."), 13, UI.TEXT)
+	game.clock_choices(popup.body)
 	var look := UI.button(popup.body, UI.s("Pilih tema & tempat", "Choose theme & venue"), UI.PINK, look_popup)
 	look.mouse_filter = Control.MOUSE_FILTER_PASS
 	popup.button(UI.s("Lewat internet", "Over the internet"), UI.GREEN, func():
@@ -313,6 +314,7 @@ func _apply(reply: Dictionary) -> void:
 	chars = [white_char, int(reply.get("bk", (white_char + 1) % 5))]
 	if not _started:
 		_started = true
+		game.clock_set(int(reply.get("tc", 0)))
 		game.room_look = [int(reply.get("theme", 0)) % game.board.THEMES.size(), int(reply.get("venue", 0))]
 		_waiting = null
 		if watching:
@@ -330,6 +332,9 @@ func _apply(reply: Dictionary) -> void:
 	var lagging: bool = Time.get_ticks_msec() < _ahead_until and moves.size() < game.moves.size() and game.moves.slice(0, moves.size()) == moves
 	if not _sending and not lagging:
 		game.sync_online(moves)
+	var left = reply.get("clock")
+	if left is Array and moves.size() == game.moves.size():
+		game.clock = [float(left[0]) / 1000.0, float(left[1]) / 1000.0]
 	if status == "done":
 		var winner = reply.get("winner")
 		if _color == "w":

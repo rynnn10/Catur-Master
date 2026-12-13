@@ -5,6 +5,8 @@
 var ROOM_TTL = 21600; // detik (6 jam, batas CacheService)
 var IDLE_LIMIT = 120000; // ms: lawan yang menghilang selama ini dianggap kalah
 var MIN_PLIES = 6; // ponytail: cukup untuk menahan "buat room lalu menyerah"; anti-curang akun ganda butuh login
+// [detik per pemain, tambahan per langkah]; sama dengan CLOCKS di godot/lan.gd
+var CLOCKS = [[0, 0], [180, 2], [600, 0], [900, 10], [1800, 0]];
 var PROMO = { 2: "N", 3: "B", 4: "R", 5: "Q" };
 
 // POST dipakai untuk foto profil yang terlalu panjang bila lewat alamat
@@ -43,7 +45,10 @@ function route(p) {
   var pid = /^[A-Z2-9]{8}$/.test(p.code) ? p.code : ""; // ID teman, boleh dilihat lawan
   var character = Math.max(0, Math.min(4, Math.floor(Number(p.char)) || 0));
   var look = [p.theme, p.venue].map(function (v) { return Math.max(0, Math.min(99, Math.floor(Number(v)) || 0)); });
-  if (p.action === "create") return create(id, name, pid, character, look);
+  if (p.action === "create") {
+    var tc = Math.max(0, Math.min(CLOCKS.length - 1, Math.floor(Number(p.clock)) || 0));
+    return create(id, name, pid, character, look, tc);
+  }
 
   var room = loadRoom(String(p.room || ""));
   if (p.action === "join") return join(room, id, name, pid, character, p.spin === "1");
@@ -59,6 +64,10 @@ function route(p) {
   }
   var me = room.ids.w === id ? "w" : room.ids.b === id ? "b" : fail("player");
   var now = Date.now();
+  if (flagged(room)) { // waktu habis diputuskan sebelum apa pun
+    saveRoom(room);
+    return view(room, me);
+  }
 
   if (p.action === "chat") {
     room.chat = (room.chat || []).concat({ k: clean(p.k, 12), c: me, e: Math.max(-1, Math.min(5, Math.floor(Number(p.emo)))), t: clean(p.text, 60) }).slice(-20);
@@ -191,12 +200,12 @@ function profileGet(id) {
   return { ok: true, profile: me && { n: me.n, a: me.a, g: me.g, v: me.v, k: me.k, st: me.st } };
 }
 
-function create(id, name, pid, character, look) {
+function create(id, name, pid, character, look, tc) {
   var cache = CacheService.getScriptCache();
   var code;
   do code = String(10000 + Math.floor(Math.random() * 90000));
   while (cache.get("r:" + code));
-  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, chars: { w: character }, look: look, seen: {}, moves: [], result: null, winner: null };
+  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, chars: { w: character }, look: look, tc: tc, seen: {}, moves: [], result: null, winner: null };
   saveRoom(room);
   return view(room, "w");
 }
@@ -224,6 +233,7 @@ function join(room, id, name, pid, character, spin) {
     }
   }
   room.status = "playing";
+  room.time = { w: CLOCKS[room.tc || 0][0] * 1000, b: CLOCKS[room.tc || 0][0] * 1000 };
   room.seen = { w: Date.now(), b: Date.now() };
   saveRoom(room);
   return view(room, mine);
@@ -238,12 +248,40 @@ function saveRoom(room) {
   CacheService.getScriptCache().put("r:" + room.code, JSON.stringify(room), ROOM_TTL);
 }
 
+// sisa waktu dalam milidetik; jam berjalan sesudah langkah pertama
+function timeLeft(room, color) {
+  if (!room.time) return CLOCKS[room.tc || 0][0] * 1000;
+  var running = room.status === "playing" && room.moves.length > 0 && color === (room.moves.length % 2 ? "b" : "w");
+  return Math.max(0, room.time[color] - (running ? Date.now() - room.turnAt : 0));
+}
+
+function flagged(room) {
+  var turn = room.moves.length % 2 ? "b" : "w";
+  if (!room.tc || room.status !== "playing" || !room.moves.length || timeLeft(room, turn) > 0) return false;
+  room.time[turn] = 0;
+  var winner = other(turn);
+  var state = newState();
+  room.moves.forEach(function (m) {
+    var d = decode(m);
+    state = applyMove(state, d.from, d.to, PROMO[d.promo] || "Q");
+  });
+  var pieces = 0; // lawan yang tinggal raja tidak bisa menang karena waktu
+  state.board.forEach(function (row) {
+    row.forEach(function (piece) { if (piece && piece[0] === winner) pieces++; });
+  });
+  if (pieces === 1) finish(room, null, "flagdraw");
+  else finish(room, winner, "flag");
+  return true;
+}
+
 function view(room, me) {
   var watchers = Object.keys(room.watch || {}).map(function (k) { return room.watch[k]; })
     .filter(function (w) { return Date.now() - w.t < 20000; })
     .map(function (w) { return { n: w.n, c: w.c }; }); // id rahasia tidak ikut
   return {
     watchers: watchers,
+    tc: room.tc || 0,
+    clock: [timeLeft(room, "w"), timeLeft(room, "b")],
     theme: (room.look || [0, 0])[0],
     venue: (room.look || [0, 0])[1],
     ok: true, room: room.code, color: me, status: room.status, moves: room.moves,
@@ -280,6 +318,10 @@ function play(room, me, n, code) {
   if (!legal || promotes !== Boolean(PROMO[d.promo]) || (!promotes && d.promo !== 0)) fail("illegal");
 
   state = applyMove(state, d.from, d.to, PROMO[d.promo] || "Q");
+  if (room.tc) {
+    if (room.moves.length) room.time[me] = timeLeft(room, me) + CLOCKS[room.tc][1] * 1000;
+    room.turnAt = Date.now();
+  }
   room.moves.push(code);
   var key = positionKey(state);
   var result = gameResult(state) || (seen[key] >= 2 ? "repetition" : null);

@@ -72,6 +72,22 @@ const stored = JSON.parse(cache.get("r:" + idle));
 stored.seen.b -= 200000;
 cache.set("r:" + idle, JSON.stringify(stored));
 assert.deepStrictEqual([call({ action: "state", id: A, room: idle }).result], ["timeout"]);
+// jam: berjalan sesudah langkah pertama, ditambah tiap langkah, habis = kalah
+const timed = call({ action: "create", id: A, name: "Ana", clock: "1" }).room;
+call({ action: "join", id: B, name: "Budi", room: timed });
+let tick = call({ action: "move", id: A, room: timed, n: 0, move: mv("e2e4") });
+assert.deepStrictEqual([tick.tc, tick.clock[0]], [1, 180000]);
+const later = (ms) => {
+  const room = JSON.parse(cache.get("r:" + timed));
+  room.turnAt -= ms;
+  cache.set("r:" + timed, JSON.stringify(room));
+};
+later(5000);
+tick = call({ action: "move", id: B, room: timed, n: 1, move: mv("e7e5") });
+assert.ok(tick.clock[1] > 176000 && tick.clock[1] <= 177000, String(tick.clock[1]));
+later(181000);
+tick = call({ action: "state", id: B, room: timed });
+assert.deepStrictEqual([tick.result, tick.winner, tick.clock[0]], ["flag", "b", 0]);
 // profil, ID teman, permintaan, pemulihan
 const D = "d".repeat(20), E = "e".repeat(20);
 const dina = call({ action: "profile_save", id: D, name: "Dina", avatar: "3", provinsi: "DI Yogyakarta", kota: "Sleman", stat: '{"menang":2}' });

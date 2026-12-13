@@ -120,6 +120,20 @@ func lan(a: Node, b: Node) -> void:
 	check(a.board.dead == [-1] and a.board.ghost_time == 0.0, "bidak termakan masih di petak")
 	check(await until(func(): return a.board.ghost_time == 1.0 and a.board.anim_time == 1.0, 5), "lalu menyingkir")
 	check(a.board.grave_position(0).x > 4.6, "tempatnya di samping papan")
+	# jam catur
+	a.set_pref("waktu", 1)
+	a.new_game(a.PVP)
+	check(a.tc == 1 and a.clock == [180.0, 180.0], "jam 3+2 terpasang")
+	play(a, [[52, 36]])
+	check(await until(func(): return a.clock[1] < 179.9, 5), "jam hitam berjalan sesudah langkah pertama")
+	play(a, [[12, 28]])
+	check(a.clock[0] == 180.0 + 0.0 or a.clock[0] > 179.0, "jam putih utuh")
+	a.show_menu()
+	a.resume_game()
+	check(a.tc == 1 and a.clock[1] < 182.0, "sisa waktu tersimpan")
+	a.clock[0] = 0.05
+	check(await until(func(): return a.over, 5), "waktu habis mengakhiri permainan")
+	a.set_pref("waktu", 0)
 	c.show_menu()
 
 

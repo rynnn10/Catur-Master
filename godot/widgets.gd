@@ -80,6 +80,9 @@ class Coin extends Control:
 class Captured extends Control:
 	var count := [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]]
 	var lead := 0
+	var times := ["", ""] # sisa waktu putih, hitam; "" = tanpa jam
+	var low := [false, false]
+	var turn := 0
 	var pop_row := -1
 	var pop_type := 0
 	var pop := 1.0
@@ -136,9 +139,14 @@ class Captured extends Control:
 			if not any:
 				_write(Vector2(64, mid + 4.5), UI.s("belum ada buruan", "no captures yet"), 12, Color(1, 1, 1, 0.6))
 			var points := lead if r == 0 else -lead
+			var edge := size.x
+			if times[r] != "":
+				edge -= 84
+				draw_style_box(UI.box(UI.RED if low[r] else Color("140c2e") if turn == r else Color(0, 0, 0, 0.3), 13, UI.GOLD, 2 if turn == r else 0), Rect2(edge + 4, mid - 16, 74, 32))
+				_write(Vector2(edge + 41, mid + 7), times[r], 19, Color.WHITE, true)
 			if points > 0:
-				draw_style_box(UI.box(UI.GOLD, 13), Rect2(size.x - 52, mid - 13, 44, 26))
-				_write(Vector2(size.x - 30, mid + 5), "+%d" % points, 14, Color("3b2405"), true)
+				draw_style_box(UI.box(UI.GOLD, 13), Rect2(edge - 52, mid - 13, 44, 26))
+				_write(Vector2(edge - 30, mid + 5), "+%d" % points, 14, Color("3b2405"), true)
 
 
 # Contoh tema: langit, papan miring kecil, dan cincin emas berdenyut bila terpilih.

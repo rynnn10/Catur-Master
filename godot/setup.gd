@@ -64,6 +64,7 @@ func open(mode: int, instant := false) -> void:
 	characters(p.body, UI.s("Komputer", "Computer") if cpu else UI.s("Pemain 2", "Player 2"), rival(), mine(), UI.PINK, func(i):
 		game.set_pref("karakter_lawan", i)
 		open(mode, true))
+	game.clock_choices(p.body)
 	scenery(p.body, Callable())
 	p.button(UI.s("Undi warna & mulai", "Draw colours & start"), UI.GREEN, func():
 		var white := randi() % 2 == 0 # pemain 1 dapat putih?
