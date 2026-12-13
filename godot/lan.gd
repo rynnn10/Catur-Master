@@ -95,7 +95,7 @@ func handle(q: Dictionary) -> Dictionary:
 		nick = "Pemain"
 	var action := str(q.get("action", ""))
 	if action == "create":
-		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "chat": [], "watch": {}, "seen": {}, "moves": [], "result": null, "winner": null}
+		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "look": [clampi(int(str(q.get("theme", "0"))), 0, 99), clampi(int(str(q.get("venue", "0"))), 0, 3)], "chat": [], "watch": {}, "seen": {}, "moves": [], "result": null, "winner": null}
 		return _view("w")
 	if room.is_empty():
 		return _fail("room")
@@ -158,7 +158,7 @@ func _view(me: String) -> Dictionary:
 	for w in room.watch.values():
 		if Time.get_ticks_msec() - w.t < 20000:
 			watchers.append({"n": w.n, "c": w.c})
-	return {"watchers": watchers, "ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
+	return {"watchers": watchers, "theme": room.look[0], "venue": room.look[1], "ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
 		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner, "chat": room.chat, "wc": room.codes.w, "bc": room.codes.get("b"), "wk": room.chars.w, "bk": room.chars.get("b"), "spin": room.spin}
 
 

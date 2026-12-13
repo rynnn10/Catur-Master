@@ -116,5 +116,8 @@ assert.deepStrictEqual(call({ action: "state", id: D, room: talk }).chat, [{ k: 
 assert.strictEqual(call({ action: "chat", id: C, room: talk, emo: "0" }).error, "player");
 assert.deepStrictEqual(call({ action: "friend_remove", id: D, name: "Dina", friend: eko.code }).friends, []);
 assert.deepStrictEqual(call({ action: "friends", id: E, name: "Eko" }).friends, []);
+const look = call({ action: "create", id: C, name: "Cici", theme: "3", venue: "2" }).room;
+const guest = call({ action: "join", id: D, name: "Dina", theme: "1", venue: "0", room: look });
+assert.deepStrictEqual([guest.theme, guest.venue, call({ action: "watch", id: E, room: look }).theme], [3, 2, 3]);
 assert.deepStrictEqual(call({ action: "top", id: D }).top.map((p) => p.n).sort(), ["Ana", "Budi"]);
 console.log("Server OK");

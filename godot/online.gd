@@ -56,7 +56,7 @@ static func explain(code: String) -> String:
 
 
 func _call(action: String, extra: String, done: Callable, failed: Callable) -> void:
-	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s&char=%d&spin=%d%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), game.setup.mine(), int(fair), extra],
+	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s&char=%d&spin=%d&theme=%d&venue=%d%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), game.setup.mine(), int(fair), int(game.pref("theme", 0)), int(game.pref("suasana", 0)), extra],
 		"ticket": _session, "done": done, "failed": failed})
 	_next()
 
@@ -163,7 +163,7 @@ func lobby() -> void:
 		.message(UI.s("Lewat internet, atau satu WiFi tanpa internet.", "Over the internet, or the same WiFi without it."))
 		.button(UI.s("Buat room", "Create a room"), UI.GREEN, create_popup)
 		.button(UI.s("Gabung room", "Join a room"), UI.PURPLE, join_popup)
-		.button(UI.s("Karakter & tempat", "Character & venue"), UI.PINK, look_popup)
+		.button(UI.s("Karakter, tema & tempat", "Character, theme & venue"), UI.PINK, look_popup)
 		.button(UI.s("Batal", "Cancel"), UI.GREY))
 
 
@@ -176,6 +176,9 @@ func _nick_field(popup: GamePopup) -> void:
 func create_popup() -> void:
 	var popup := GamePopup.new(UI.s("Buat Room", "Create a Room"), "star", UI.GREEN)
 	_nick_field(popup)
+	UI.label(popup.body, UI.s("Tema dan tempat pilihanmu dipakai semua pemain dan penonton room ini.", "Your theme and venue apply to everyone in this room."), 13, UI.TEXT)
+	var look := UI.button(popup.body, UI.s("Pilih tema & tempat", "Choose theme & venue"), UI.PINK, look_popup)
+	look.mouse_filter = Control.MOUSE_FILTER_PASS
 	popup.button(UI.s("Lewat internet", "Over the internet"), UI.GREEN, func():
 		if _ready_server():
 			_enter(server, "create", ""))
@@ -185,12 +188,13 @@ func create_popup() -> void:
 
 
 func look_popup(instant := false) -> void:
-	var popup := GamePopup.new(UI.s("Karakter & Tempat", "Character & Venue"), "users", UI.PINK)
+	var popup := GamePopup.new(UI.s("Karakter, Tema & Tempat", "Character, Theme & Venue"), "users", UI.PINK)
 	popup.instant = instant
 	game.setup.characters(popup.body, UI.s("Karaktermu", "Your character"), game.setup.mine(), -1, UI.SKY, func(i):
 		game.set_pref("karakter", i)
 		look_popup(true))
-	UI.label(popup.body, UI.s("Bila lawan memilih karakter yang sama, ia diberi karakter lain.", "If your rival picks the same character, they get another one."), 13, UI.TEXT)
+	UI.label(popup.body, UI.s("Bila lawan memilih karakter yang sama, ia diberi karakter lain. Tema dan tempat mengikuti pembuat room.", "If your rival picks the same character, they get another one. Theme and venue follow the room creator."), 13, UI.TEXT)
+	game.theme_grid(popup.body)
 	game.setup.scenery(popup.body, Callable())
 	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
 	game.show_popup(popup)
@@ -309,6 +313,7 @@ func _apply(reply: Dictionary) -> void:
 	chars = [white_char, int(reply.get("bk", (white_char + 1) % 5))]
 	if not _started:
 		_started = true
+		game.room_look = [int(reply.get("theme", 0)) % game.board.THEMES.size(), int(reply.get("venue", 0))]
 		_waiting = null
 		if watching:
 			game.open_watch(str(reply.get("white", "")), str(reply.get("black", "")))

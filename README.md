@@ -10,7 +10,7 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - **2 pemain** di satu HP.
 - **Mabar lewat internet** dengan kode room 5 angka, skor, dan papan peringkat.
 - **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor); room yang terbuka ditemukan otomatis.
-- **Putar ulang** langkah saat bermain dan sesudah permainan; daftar penonton mabar beserta profilnya.
+- **Putar ulang** 1-3 langkah terakhir dalam pratinjau, atau langkah penentu sesudah selesai; daftar penonton mabar beserta profilnya.
 - **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima; profil teman dan pemain di papan skor bisa dikunjungi.
 - **Pesan dan emot** ke lawan, tampil di meja pertandingan.
 - **Suasana meja**: dua pemain 3D duduk di kursi, meraih, mengangkat, dan meletakkan bidak dengan tangan berjari.
@@ -23,6 +23,12 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - 8 tema papan, 5 lagu latar, efek suara, getar, 3 sudut kamera, urungkan langkah.
 - Aturan lengkap: rokade, en passant, promosi, skakmat, pat, bidak tidak cukup, posisi terulang, 50 langkah.
 - Update dari dalam aplikasi, memuat catatan semua versi yang terlewat.
+
+## Unduh dan promosi
+
+Pindai untuk mengunduh APK versi terbaru, atau bagikan [video promosinya](promosi/CaturMaster-promo.mp4). Keduanya dibuat ulang dengan `python promosi/buat.py`.
+
+<img src="promosi/qr-unduh.png" width="200" alt="QR unduh Catur Master">
 
 ## Cara bermain
 

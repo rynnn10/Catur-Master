@@ -5,14 +5,17 @@ extends Node3D
 
 const CHARS := ["pria", "wanita", "petani", "petualang", "wanita2"]
 const CHAR_NAMES := [["Eksekutif", "Executive"], ["Santai", "Casual"], ["Petani", "Farmer"], ["Petualang", "Adventurer"], ["Anggun", "Elegant"]]
-const MOVE_TIME := 1.3 # satu langkah tangan: meraih, membawa, kembali
+const MOVE_TIME := 1.3 # langkah tangan terdekat; makin jauh makin lama supaya tidak menyentak
 const NEAR_BACK := 3.6 # pemain di sisi kamera mundur sejauh ini supaya papan tidak tertutup
 const GRAB := 0.34 # bagian waktu saat bidak mulai terangkat
 const DROP := 0.68 # bidak diletakkan
-const SEAT := 7.2
+const SEAT := 7.0
 const SIZE := 8.2
 const HIP := -2.2 # tinggi pinggang saat duduk
 const HIP_REST := 0.92 # tinggi pinggang model asli (titik asalnya di kaki)
+const SINK := [0.0, 0.62, 0.0, 0.0, 0.52] # model berpinggang tinggi diturunkan sampai menempel dudukan
+const RISE := 2.4 # bidak jauh: setengah berdiri setinggi ini
+const STRETCH := 0.22 # sisa jarak yang boleh ditambahkan ke lengan
 const FLOOR := -6.6
 const FINGER_CURL := {"Index": 1.0, "Middle": 0.85, "Ring": 0.6, "Pinky": 0.5, "Thumb": 0.5}
 
@@ -147,7 +150,7 @@ func _furniture() -> void:
 	var gold := _material(Color("d9a84a"), 0.3, 0.85)
 	var felt := _material(Color("14573f"), 0.95)
 	# daun meja bersudut bulat: dua balok bersilang dan empat silinder di sudut
-	for layer in [[-0.8, 0.34, 14.6, 12.6, warm], [-1.04, 0.16, 14.2, 12.2, dark]]:
+	for layer in [[-0.8, 0.34, 14.6, 11.8, warm], [-1.04, 0.16, 14.2, 11.4, dark]]:
 		var y: float = layer[0]
 		var thick: float = layer[1]
 		var w: float = layer[2]
@@ -163,12 +166,12 @@ func _furniture() -> void:
 	for z in [-5.38, 5.38]:
 		_add(_box(Vector3(11.3, 0.06, 0.14)), gold, Vector3(0, -0.61, z))
 	for x in [-6.3, 6.3]: # rangka bawah
-		_add(_box(Vector3(0.3, 0.8, 9.6)), dark, Vector3(x, -1.5, 0))
-	for z in [-5.3, 5.3]:
+		_add(_box(Vector3(0.3, 0.8, 9.0)), dark, Vector3(x, -1.5, 0))
+	for z in [-5.0, 5.0]:
 		_add(_box(Vector3(12.2, 0.8, 0.3)), dark, Vector3(0, -1.5, z))
 	var leg := -1.12 - FLOOR # kaki meja tirus
 	for x in [-6.4, 6.4]:
-		for z in [-5.4, 5.4]:
+		for z in [-5.15, 5.15]:
 			_add(_tube(0.48, 0.24, leg), dark, Vector3(x, FLOOR + leg / 2, z))
 			_add(_ball(0.55), gold, Vector3(x, -1.7, z))
 			_add(_tube(0.3, 0.36, 0.3), gold, Vector3(x, FLOOR + 0.15, z))
@@ -271,8 +274,9 @@ static func _solve(bones: Skeleton3D, arm: Dictionary, target: Vector3, pole: Ve
 	var into := bones.global_transform.affine_inverse()
 	var shoulder: Vector3 = bones.get_bone_global_pose(arm.upper).origin
 	var to: Vector3 = into * target - shoulder
-	var a: float = arm.a
-	var b: float = arm.b
+	var grow := bones.get_bone_pose_scale(arm.upper).x
+	var a: float = arm.a * grow
+	var b: float = arm.b * grow
 	var d := clampf(to.length(), absf(a - b) * 1.02, (a + b) * 0.995)
 	var dir := to.normalized()
 	var side := (into.basis * pole).slide(dir).normalized()
@@ -298,7 +302,7 @@ static func _curl(bones: Skeleton3D, arm: Dictionary, amount: float) -> void:
 
 
 # duduk: paha ke depan, betis turun, telapak kaki di lantai
-func _sit(p: Player, front: Vector3) -> void:
+func _sit(p: Player, front: Vector3, drop: float) -> void:
 	var bones := p.bones
 	var into := bones.global_transform.affine_inverse()
 	var root := bones.find_bone("Root")
@@ -308,7 +312,10 @@ func _sit(p: Player, front: Vector3) -> void:
 		var foot := bones.find_bone("Foot." + letter)
 		var hip: Vector3 = bones.global_transform * bones.get_bone_global_pose(upper).origin
 		var spread: float = signf((hip - p.model.position).dot(front.cross(Vector3.UP))) * 0.35
-		var thigh := (front + front.cross(Vector3.UP) * spread * 0.4 - Vector3.UP * 0.06).normalized()
+		# drop > 0: pinggang turun, paha naik; < 0: pinggang naik, paha turun. Telapak tetap di lantai.
+		var femur := bones.get_bone_global_rest(upper).origin.distance_to(bones.get_bone_global_rest(lower).origin) * bones.global_basis.get_scale().x
+		var tilt := clampf(drop / femur - 0.06, -0.85, 0.7)
+		var thigh := (front + front.cross(Vector3.UP) * spread * 0.4).normalized() * sqrt(1.0 - tilt * tilt) + Vector3.UP * tilt
 		_aim(bones, upper, lower, into * (hip + thigh * 6.0))
 		var rest := bones.get_bone_global_rest(lower)
 		var shin := bones.get_bone_global_rest(foot).origin - rest.origin
@@ -326,8 +333,13 @@ func carrying() -> bool:
 
 
 # lama sampai bidak mendarat
-static func landing() -> float:
-	return MOVE_TIME * DROP
+static func move_time(from: int, to: int) -> float:
+	@warning_ignore("integer_division")
+	return MOVE_TIME + 0.13 * Vector2(to % 8 - from % 8, to / 8 - from / 8).length()
+
+
+static func landing(from: int, to: int) -> float:
+	return move_time(from, to) * DROP
 
 
 # dipanggil papan tiap bingkai: mulai gerakan baru dan jalankan bidak seirama tangan
@@ -341,7 +353,7 @@ func step(delta: float) -> void:
 			var mover: Player = _players[_carrier]
 			mover.t = 0.0
 			mover.jobs = [{"from": board._center(now[0]), "to": board._center(now[1]),
-				"square": now[1], "height": board.HEIGHT[absi(board.pieces[now[1]])], "time": MOVE_TIME}]
+				"square": now[1], "height": board.HEIGHT[absi(board.pieces[now[1]])], "time": move_time(now[0], now[1])}]
 	for i in 2:
 		var p: Player = _players[i]
 		if p.jobs.is_empty():
@@ -374,9 +386,7 @@ func _process(delta: float) -> void:
 
 func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, camera: Camera3D) -> void:
 	var near: bool = not board.menu and camera != null and camera.global_position.z * p.sign > absf(camera.global_position.x) * 0.6 and camera.global_position.z * p.sign > 4
-	var seat := SEAT + (NEAR_BACK if near else 0.0)
 	_backs[i].visible = not near
-	_chairs[i].position.z = (seat - SEAT) * p.sign
 	# nama: di meja untuk pemain dekat, melayang di atas kepala untuk yang di seberang
 	var tag: Label3D = _tags[i]
 	tag.position = Vector3(-3.1 * p.sign, -0.5, (SEAT - 1.5) * p.sign) if near else Vector3(0, 4.5, SEAT * p.sign)
@@ -387,10 +397,6 @@ func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, came
 	var right := front.cross(Vector3.UP) # kanan pemain
 	var bones := p.bones
 	bones.reset_bone_poses()
-	var base := Vector3(0, HIP - HIP_REST * SIZE + sin(seconds * 1.7 + i * 2.1) * 0.03, seat * p.sign)
-	p.model.position = base
-	_sit(p, front)
-
 	# garis waktu pekerjaan: s = 0 di posisi diam, 1 di bidak
 	var f := 1.0
 	var reaching := -1
@@ -409,25 +415,38 @@ func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, came
 				held = board.piece_position(job.square)
 			tip = held + Vector3(0, job.height * 0.8, 0)
 
-	var lean := 0.16 + s * 0.5
+	# pemain di sisi kamera duduk agak mundur, menarik kursinya saat meraih
+	var seat := SEAT + (NEAR_BACK * (1.0 - s) if near else 0.0)
+	_chairs[i].position.z = (seat - SEAT) * p.sign
+
+	# seberapa jauh bidak di luar jangkauan duduk: 0 dekat, 1 harus setengah berdiri
+	var far := 0.0
+	if reaching >= 0:
+		far = smoothstep(2.5, 8.0, Vector2(tip.x, tip.z - seat * p.sign).length()) * s
+	var drop: float = SINK[p.type] - far * RISE
+	var base := Vector3(0, HIP - HIP_REST * SIZE - drop + sin(seconds * 1.7 + i * 2.1) * 0.03, (seat - far * 1.6) * p.sign)
+	p.model.position = base
+	_sit(p, front, drop)
+
+	var lean := 0.16 + s * 0.3 + far * 0.75
 	_turn(bones, bones.find_bone("Abdomen"), right, -lean * 0.45)
 	_turn(bones, bones.find_bone("Chest"), right, -lean * 0.55)
 
 	var rests: Array = []
 	for k in 2:
 		var side := right * (1.0 if k == 1 else -1.0)
-		rests.append(Vector3(0, -0.28 + sin(seconds * 2.0 + k * 1.3 + i) * 0.015, (SEAT - 1.9) * p.sign) + side * 1.45)
+		rests.append(Vector3(0, -0.28 + far * 0.45 + sin(seconds * 2.0 + k * 1.3 + i) * 0.015, (SEAT - 1.9) * p.sign) + side * 1.45)
 
 	# kepala melirik bidak
 	var head := bones.find_bone("Head")
 	var look := tip if reaching >= 0 else focus
 	_turn(bones, head, Vector3.UP, clampf(atan2(look.dot(-right), SEAT), -0.5, 0.5) + sin(seconds * 0.45 + i * 3) * 0.04)
-	_turn(bones, head, right, -0.1 - s * 0.15 + sin(seconds * 0.6 + i) * 0.02)
+	_turn(bones, head, right, -0.1 - s * 0.15 + far * 0.8 + sin(seconds * 0.6 + i) * 0.02) # badan condong, kepala tetap tegak
 
 	for k in 2:
 		var arm: Dictionary = p.arms[k]
 		var side := right * (1.0 if k == 1 else -1.0)
-		var pole := side + Vector3(0, -0.45, 0) - front * 0.25
+		var pole := side + Vector3(0, lerpf(-0.45, 0.5, s if k == reaching else 0.0), 0) - front * 0.25 # siku tidak menembus meja
 		var rest: Vector3 = rests[k]
 		var fingers := (front * 0.9 - side * 0.45 + Vector3(0, -0.12, 0)).normalized()
 		var curl := 0.12
@@ -447,7 +466,7 @@ func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, came
 		# dua putaran: putaran kedua mengoreksi selisih titik jepit yang sebenarnya
 		for pass_number in 3:
 			p.model.position = base
-			_lean_to(p, arm, wrist)
+			_reach_more(p, arm, wrist)
 			_solve(bones, arm, wrist, pole)
 			_orient_hand(bones, arm, fingers, -side)
 			_curl(bones, arm, p.grip[k])
@@ -459,13 +478,16 @@ func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, came
 				wrist += (tip - pinch) * s
 
 
-# lengan tidak sampai: sisanya dengan memajukan badan
-func _lean_to(p: Player, arm: Dictionary, wrist: Vector3) -> void:
+# masih kurang sampai: geser badan ke samping (tidak pernah maju ke meja), sisanya lengan sedikit lebih panjang
+func _reach_more(p: Player, arm: Dictionary, wrist: Vector3) -> void:
 	var bones := p.bones
+	bones.set_bone_pose_scale(arm.upper, Vector3.ONE)
 	var shoulder: Vector3 = bones.global_transform * bones.get_bone_global_pose(arm.upper).origin
-	var reach: float = (arm.a + arm.b) * bones.global_basis.get_scale().x * 0.95
+	var reach: float = (arm.a + arm.b) * bones.global_basis.get_scale().x * 0.97
 	var short := wrist - shoulder
-	var flat := Vector3(short.x, 0, short.z)
-	var over := flat.length() - sqrt(maxf(0.0, reach * reach - short.y * short.y))
-	if over > 0:
-		p.model.position += flat.normalized() * over
+	if short.length() <= reach:
+		return
+	var side := signf(short.x) * minf(absf(short.x), minf(1.6, short.length() - reach))
+	p.model.position.x += side
+	short.x -= side
+	bones.set_bone_pose_scale(arm.upper, Vector3.ONE * clampf(short.length() / reach, 1.0, 1.0 + STRETCH))

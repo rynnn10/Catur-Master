@@ -42,7 +42,8 @@ function route(p) {
   if (/^(profile_save|friends|friend_add|friend_accept|friend_remove|view)$/.test(p.action)) return social(p, id, name);
   var pid = /^[A-Z2-9]{8}$/.test(p.code) ? p.code : ""; // ID teman, boleh dilihat lawan
   var character = Math.max(0, Math.min(4, Math.floor(Number(p.char)) || 0));
-  if (p.action === "create") return create(id, name, pid, character);
+  var look = [p.theme, p.venue].map(function (v) { return Math.max(0, Math.min(99, Math.floor(Number(v)) || 0)); });
+  if (p.action === "create") return create(id, name, pid, character, look);
 
   var room = loadRoom(String(p.room || ""));
   if (p.action === "join") return join(room, id, name, pid, character, p.spin === "1");
@@ -190,12 +191,12 @@ function profileGet(id) {
   return { ok: true, profile: me && { n: me.n, a: me.a, g: me.g, v: me.v, k: me.k, st: me.st } };
 }
 
-function create(id, name, pid, character) {
+function create(id, name, pid, character, look) {
   var cache = CacheService.getScriptCache();
   var code;
   do code = String(10000 + Math.floor(Math.random() * 90000));
   while (cache.get("r:" + code));
-  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, chars: { w: character }, seen: {}, moves: [], result: null, winner: null };
+  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, chars: { w: character }, look: look, seen: {}, moves: [], result: null, winner: null };
   saveRoom(room);
   return view(room, "w");
 }
@@ -243,6 +244,8 @@ function view(room, me) {
     .map(function (w) { return { n: w.n, c: w.c }; }); // id rahasia tidak ikut
   return {
     watchers: watchers,
+    theme: (room.look || [0, 0])[0],
+    venue: (room.look || [0, 0])[1],
     ok: true, room: room.code, color: me, status: room.status, moves: room.moves,
     white: room.names.w, black: room.names.b || null, result: room.result, winner: room.winner,
     chat: room.chat || [], wk: (room.chars || {}).w || 0, bk: (room.chars || {}).b, spin: !!room.spin, wc: (room.codes || {}).w || "", bc: (room.codes || {}).b || "",
