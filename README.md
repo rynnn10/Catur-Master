@@ -10,6 +10,7 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - **2 pemain** di satu HP.
 - **Mabar lewat internet** dengan kode room 5 angka, skor, dan papan peringkat.
 - **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor); room yang terbuka ditemukan otomatis.
+- **Putar ulang** langkah saat bermain dan sesudah permainan; daftar penonton mabar beserta profilnya.
 - **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima; profil teman dan pemain di papan skor bisa dikunjungi.
 - **Pesan dan emot** ke lawan, tampil di meja pertandingan.
 - **Suasana meja**: dua pemain 3D duduk di kursi, meraih, mengangkat, dan meletakkan bidak dengan tangan berjari.

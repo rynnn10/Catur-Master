@@ -58,6 +58,14 @@ var camera_step := 0
 var online_color := 1
 var opponent := ""
 var watching := false # menonton mabar orang lain
+var review := -1 # putar ulang: banyaknya langkah yang tampil, -1 = posisi sekarang
+var watchers: Array = [] # penonton room mabar: {n, c}
+var play_bar: Control
+var review_bar: Control
+var result_button: Button
+var watch_button: Button
+var _replay := 0 # nomor putar otomatis, berubah = berhenti
+var _finished := Callable() # memunculkan lagi popup hasil
 var last_back := -10000
 var threads: Array = []
 
@@ -366,7 +374,19 @@ func _build_hud() -> Control:
 	captured = Widgets.Captured.new()
 	l.add_child(captured)
 	_gap(l, 0)
+	watch_button = UI.button(l, "", UI.TEAL, watchers_popup)
+	watch_button.add_theme_font_size_override("font_size", 13)
+	watch_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	watch_button.visible = false
+	review_bar = UI.row(l, 8)
+	_small(review_bar, UI.s("Mundur", "Back"), "undo", UI.ORANGE, func(): review_step(-1))
+	_small(review_bar, UI.s("Maju", "Next"), "redo", UI.ORANGE, func(): review_step(1))
+	_small(review_bar, UI.s("Putar", "Play"), "play", UI.PURPLE, replay)
+	result_button = _small(review_bar, UI.s("Hasil", "Result"), "flag", UI.GREEN, close_review)
+	_small(review_bar, "Menu", "menu", UI.BLUE, show_game_menu)
+	review_bar.visible = false
 	var bar := UI.row(l, 8)
+	play_bar = bar
 	undo_button = _small(bar, UI.s("Urungkan", "Undo"), "undo", UI.ORANGE, undo)
 	chat_button = _small(bar, UI.s("Pesan", "Chat"), "sparkle", UI.ORANGE, chat_popup)
 	_small(bar, UI.s("Kamera", "Camera"), "camera", UI.PURPLE, next_camera)
@@ -440,6 +460,9 @@ func show_menu(animate := true) -> void:
 	check_text.visible = false
 	continue_tile.visible = pref("moves", null) != null
 	watching = false
+	review = -1
+	_replay += 1
+	set_watchers([])
 	sound.silence_clips()
 	sound.music(true)
 	if not animate:
@@ -485,8 +508,76 @@ func _set_side(color: int) -> void:
 	set_pref("color", color)
 
 
+# tombol bawah: saat memutar ulang atau permainan selesai diganti tombol langkah
+func _bars() -> void:
+	var looking := review >= 0 or over
+	play_bar.visible = not looking
+	review_bar.visible = looking
+	result_button.text = UI.s("Hasil", "Result") if over else UI.s("Selesai", "Done")
+
+
+func review_step(by: int) -> void:
+	_replay += 1
+	_show_move(clampi((moves.size() if review < 0 else review) + by, 0, moves.size()), by > 0)
+
+
+func _show_move(count: int, animate: bool) -> void:
+	var from := moves.size() if review < 0 else review
+	review = count
+	selected = -1
+	legal = []
+	check_text.visible = false
+	refresh(count - 1 if animate and count > from else -1)
+
+
+# putar dari awal, atau lanjut dari langkah yang sedang dilihat
+func replay() -> void:
+	_replay += 1
+	var ticket := _replay
+	var game := generation
+	if review < 0 or review >= moves.size():
+		_show_move(0, false)
+		await get_tree().create_timer(0.5).timeout
+	while ticket == _replay and game == generation and review >= 0 and review < moves.size():
+		_show_move(review + 1, true)
+		await get_tree().create_timer(Table.MOVE_TIME).timeout
+
+
+func close_review() -> void:
+	_replay += 1
+	review = -1
+	refresh(-1)
+	if over and _finished.is_valid():
+		_finished.call()
+
+
+func set_watchers(list: Array) -> void:
+	if list.size() > watchers.size() and not watching:
+		hint(UI.s("%s menonton permainanmu.", "%s is watching your game.") % str(list.back().get("n", "?")))
+	watchers = list
+	watch_button.visible = not list.is_empty()
+	watch_button.text = UI.s("%d penonton", "%d watching") % list.size()
+
+
+func watchers_popup() -> void:
+	var p := GamePopup.new(UI.s("Penonton (%d)", "Watching (%d)") % watchers.size(), "users", UI.TEAL)
+	for person in watchers:
+		var code := str(person.get("c", ""))
+		var box := UI.section(p.body, "", str(person.get("n", "?")), UI.TEAL)
+		if code.length() == 8:
+			var b := UI.button(box, UI.s("Lihat profil", "View profile"), UI.SKY, func(): friends.visit(code))
+			b.add_theme_font_size_override("font_size", 14)
+			b.mouse_filter = Control.MOUSE_FILTER_PASS
+		else:
+			UI.label(box, UI.s("Belum punya profil.", "No profile yet."), 13, UI.TEXT)
+	p.button(UI.s("Tutup", "Close"), UI.BLUE)
+	show_popup(p)
+
+
 func show_game_menu() -> void:
 	var p := GamePopup.new(UI.s("Jeda Permainan", "Paused"), "menu", UI.BLUE).button(UI.s("Lanjut bermain", "Resume"), UI.GREEN)
+	if not moves.is_empty():
+		p.button(UI.s("Putar ulang langkah", "Replay moves"), UI.AMBER, func(): review_step(-1))
 	if mode != ONLINE:
 		p.button(UI.s("Mulai ulang", "Restart"), UI.ORANGE, func(): new_game(mode))
 		p.button(UI.s("Ganti warna", "Switch sides"), UI.PURPLE, swap_color)
@@ -797,6 +888,8 @@ func open_game() -> void:
 		states.append(current().after(m))
 	playing = true
 	over = false
+	review = -1
+	_replay += 1
 	selected = -1
 	legal = []
 	camera_step = 0
@@ -822,6 +915,7 @@ func open_game() -> void:
 
 func open_online(color: int, rival: String) -> void:
 	watching = false
+	set_watchers([])
 	mode = ONLINE
 	online_color = color
 	player = color
@@ -833,6 +927,7 @@ func open_online(color: int, rival: String) -> void:
 
 
 func open_watch(white: String, black: String) -> void:
+	set_watchers([])
 	mode = ONLINE
 	watching = true
 	online_color = 1
@@ -1025,12 +1120,14 @@ func save_game() -> void:
 
 # gambar ulang; animate = indeks langkah yang dianimasikan, atau -1
 func refresh(animate: int) -> void:
-	var now := current()
+	var count := moves.size() if review < 0 else review
+	var now: Chess = states[count]
+	_bars()
 	board.pieces = now.board.duplicate()
 	board.selected = selected
 	board.targets = legal.map(func(m): return Chess.to_of(m))
-	board.last_from = -1 if moves.is_empty() else Chess.from_of(moves.back())
-	board.last_to = -1 if moves.is_empty() else Chess.to_of(moves.back())
+	board.last_from = -1 if count == 0 else Chess.from_of(moves[count - 1])
+	board.last_to = -1 if count == 0 else Chess.to_of(moves[count - 1])
 	board.check = now.kings[0 if now.turn == 1 else 1] if now.in_check() else -1
 	if animate >= 0:
 		var before: Chess = states[animate]
@@ -1047,13 +1144,15 @@ func refresh(animate: int) -> void:
 		board.rook_to = (from + to) / 2 if castled else -1
 		board.anim_time = 0.0
 	board.dead = []
-	for i in moves.size():
+	for i in count:
 		var sq: int = states[i].capture_square(moves[i])
 		if sq >= 0:
 			board.dead.append(states[i].board[sq])
 	board.ghost_time = 0.0 if animate >= 0 and board.anim_taken != 0 else 1.0
 	board.refresh()
-	if over:
+	if review >= 0:
+		show_status(UI.s("Langkah %d dari %d", "Move %d of %d") % [count, moves.size()], "book", now.turn)
+	elif over:
 		show_status(UI.s("Permainan selesai", "Game over"), "flag", now.turn)
 	elif mode == CPU and waiting_turn():
 		show_status(UI.s("Komputer berpikir…", "Computer is thinking…"), "robot", now.turn)
@@ -1080,21 +1179,19 @@ func show_status(message: String, icon: String, turn: int) -> void:
 func _piece_sound(what: String) -> void:
 	var m: int = moves.back() if not moves.is_empty() else 0
 	match what:
-		"take":
-			sound.fx("capture")
-		"taken":
-			sound.fx("select")
 		"lift":
 			sound.fx("lift")
 		"placed":
 			sound.fx("promote" if Chess.promo_of(m) != 0 else "move")
+			if board.anim_taken != 0:
+				sound.fx("capture")
 
 
 func show_captured() -> void:
 	var taken := [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]] # [0] direbut putih, [1] direbut hitam
 	var points := [0, 1, 3, 3, 5, 9, 0]
 	var lead := 0
-	for i in moves.size():
+	for i in (moves.size() if review < 0 else review):
 		var sq: int = states[i].capture_square(moves[i])
 		if sq < 0:
 			continue
@@ -1105,7 +1202,7 @@ func show_captured() -> void:
 
 
 func tap_square(square: int) -> void:
-	if not playing or over or waiting_turn() or is_instance_valid(popup):
+	if not playing or over or review >= 0 or waiting_turn() or is_instance_valid(popup):
 		return
 	var matches: Array = legal.filter(func(m): return Chess.to_of(m) == square)
 	if matches.size() > 1: # promosi
@@ -1159,6 +1256,8 @@ func apply_move(m: int) -> void:
 			profile.add("promosi")
 	moves.append(m)
 	states.append(next)
+	review = -1
+	_replay += 1
 	selected = -1
 	legal = []
 	var result := next.result()
@@ -1171,7 +1270,7 @@ func apply_move(m: int) -> void:
 	refresh(moves.size() - 1)
 
 	var ticket := generation
-	var land := Table.landing(taken >= 0)
+	var land := Table.landing()
 	get_tree().create_timer(land).timeout.connect(func():
 		if ticket != generation:
 			return
@@ -1249,25 +1348,30 @@ func celebrate(title: String, message: String, won: bool, decided: bool) -> void
 		return
 	@warning_ignore("integer_division")
 	var full_moves := (moves.size() + 1) / 2
-	var p := GamePopup.new(title, "handshake" if not decided else "trophy" if won else "flag", UI.AMBER if won else UI.RED if decided else UI.SKY) \
-		.message(message + "\n" + str(full_moves) + UI.s(" langkah dimainkan.", " moves played."))
-	if mode == ONLINE and not watching:
-		p.button(UI.s("Lihat papan skor", "Leaderboard"), UI.GREEN, func():
-			show_menu()
-			online.leaderboard())
-	elif mode != ONLINE:
-		p.button(UI.s("Main lagi", "Play again"), UI.GREEN, func(): new_game(mode))
-	p.button(UI.s("Bagikan hasil", "Share result"), UI.PURPLE, func(): share_text("Catur Master: %s %s" % [title, message]))
-	p.button(UI.s("Menu utama", "Main menu"), UI.BLUE, show_menu)
-	show_popup(p)
+	_finished = func():
+		var p := GamePopup.new(title, "handshake" if not decided else "trophy" if won else "flag", UI.AMBER if won else UI.RED if decided else UI.SKY) \
+			.message(message + "\n" + str(full_moves) + UI.s(" langkah dimainkan.", " moves played."))
+		p.cancelable = false
+		if mode == ONLINE and not watching:
+			p.button(UI.s("Lihat papan skor", "Leaderboard"), UI.GREEN, func():
+				show_menu()
+				online.leaderboard())
+		elif mode != ONLINE:
+			p.button(UI.s("Main lagi", "Play again"), UI.GREEN, func(): new_game(mode))
+		if not moves.is_empty():
+			p.button(UI.s("Lihat langkah", "Review moves"), UI.AMBER, func(): review_step(-1))
+		p.add_button(UI.s("Bagikan hasil", "Share result"), UI.PURPLE, func(): share_text("Catur Master: %s %s" % [title, message]))
+		p.button(UI.s("Menu utama", "Main menu"), UI.BLUE, show_menu)
+		show_popup(p)
+	if review < 0:
+		_finished.call()
 
 
 func think() -> void:
 	if over or mode != CPU or not waiting_turn():
 		return
 	var ticket := generation
-	var capture: bool = not moves.is_empty() and states[moves.size() - 1].capture_square(moves.back()) >= 0
-	await get_tree().create_timer(Table.landing(capture) + 0.4).timeout # tunggu tanganmu selesai
+	await get_tree().create_timer(Table.landing() + 0.4).timeout # tunggu tanganmu selesai
 	if ticket != generation:
 		return
 	var thread := Thread.new()
@@ -1306,6 +1410,9 @@ func undo() -> void:
 func back() -> void:
 	if is_instance_valid(popup) and popup.cancelable:
 		dismiss()
+		return
+	if playing and review >= 0 and not over:
+		close_review()
 		return
 	var now := Time.get_ticks_msec()
 	var twice := now - last_back < 2000

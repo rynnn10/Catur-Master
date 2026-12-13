@@ -447,8 +447,8 @@ func _process(delta: float) -> void:
 	var pulse := 1 + 0.1 * sin(seconds * 6)
 	for mark in _marks:
 		mark.scale = Vector3(pulse, 1, pulse)
-	if not table.carrying():
-		ghost_time = minf(1.0, ghost_time + delta / ANIM)
+	if anim_time >= 0.4:
+		ghost_time = minf(1.0, ghost_time + delta / 0.5)
 	var flying := anim_taken != 0 and ghost_time < 1
 	_ghost.visible = flying
 	if flying:

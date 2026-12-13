@@ -46,7 +46,16 @@ function route(p) {
 
   var room = loadRoom(String(p.room || ""));
   if (p.action === "join") return join(room, id, name, pid, character, p.spin === "1");
-  if (p.action === "watch") return view(room, "s"); // penonton: hanya membaca
+  if (p.action === "watch") { // penonton: hanya membaca, tapi dicatat supaya pemain tahu siapa
+    var at = Date.now();
+    room.watch = room.watch || {};
+    var seen = room.watch[id];
+    if (seen ? at - seen.t > 8000 || seen.c !== pid : Object.keys(room.watch).length < 30) {
+      room.watch[id] = { n: name, c: pid, t: at };
+      saveRoom(room);
+    }
+    return view(room, "s");
+  }
   var me = room.ids.w === id ? "w" : room.ids.b === id ? "b" : fail("player");
   var now = Date.now();
 
@@ -229,7 +238,11 @@ function saveRoom(room) {
 }
 
 function view(room, me) {
+  var watchers = Object.keys(room.watch || {}).map(function (k) { return room.watch[k]; })
+    .filter(function (w) { return Date.now() - w.t < 20000; })
+    .map(function (w) { return { n: w.n, c: w.c }; }); // id rahasia tidak ikut
   return {
+    watchers: watchers,
     ok: true, room: room.code, color: me, status: room.status, moves: room.moves,
     white: room.names.w, black: room.names.b || null, result: room.result, winner: room.winner,
     chat: room.chat || [], wk: (room.chars || {}).w || 0, bk: (room.chars || {}).b, spin: !!room.spin, wc: (room.codes || {}).w || "", bc: (room.codes || {}).b || "",

@@ -42,6 +42,7 @@ assert.strictEqual(call({ action: "join", id: B, name: "<Budi>", room }).black, 
 assert.strictEqual(call({ action: "state", id: C, room }).error, "player");
 assert.strictEqual(call({ action: "join", id: C, name: "Cici", room }).error, "full");
 assert.deepStrictEqual([call({ action: "watch", id: C, room }).color, call({ action: "watch", id: C, room }).black], ["s", "Budi"]);
+assert.deepStrictEqual(call({ action: "state", id: A, room }).watchers, [{ n: "Pemain", c: "" }]);
 assert.strictEqual(call({ action: "move", id: B, room, n: 0, move: mv("e7e5") }).error, "turn");
 assert.strictEqual(call({ action: "move", id: A, room, n: 0, move: mv("e2e5") }).error, "illegal");
 assert.strictEqual(call({ action: "move", id: A, room, n: 0, move: mv("e2e4", 5) }).error, "illegal");

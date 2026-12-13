@@ -6,7 +6,6 @@ extends Node3D
 const CHARS := ["pria", "wanita", "petani", "petualang", "wanita2"]
 const CHAR_NAMES := [["Eksekutif", "Executive"], ["Santai", "Casual"], ["Petani", "Farmer"], ["Petualang", "Adventurer"], ["Anggun", "Elegant"]]
 const MOVE_TIME := 1.3 # satu langkah tangan: meraih, membawa, kembali
-const TAKE_TIME := 1.1 # menyingkirkan bidak termakan
 const NEAR_BACK := 3.6 # pemain di sisi kamera mundur sejauh ini supaya papan tidak tertutup
 const GRAB := 0.34 # bagian waktu saat bidak mulai terangkat
 const DROP := 0.68 # bidak diletakkan
@@ -17,7 +16,7 @@ const HIP_REST := 0.92 # tinggi pinggang model asli (titik asalnya di kaki)
 const FLOOR := -6.6
 const FINGER_CURL := {"Index": 1.0, "Middle": 0.85, "Ring": 0.6, "Pinky": 0.5, "Thumb": 0.5}
 
-signal touched(what: String) # "take", "taken", "lift", "placed"
+signal touched(what: String) # "lift", "placed"
 
 var board # board.gd
 var _players: Array = [null, null] # [putih, hitam]
@@ -36,7 +35,7 @@ class Player:
 	var arms: Array = [] # [kiri, kanan], tiap lengan kamus indeks tulang
 	var grip := [0.12, 0.12]
 	var t := MOVE_TIME # waktu dalam pekerjaan tangan
-	var jobs: Array = [] # {ghost, from, to, square, height, time}
+	var jobs: Array = [] # {from, to, square, height, time}
 	var miss := 0.0 # jarak titik jepit ke bidak saat dipegang (untuk tes)
 
 
@@ -327,11 +326,11 @@ func carrying() -> bool:
 
 
 # lama sampai bidak mendarat
-static func landing(capture: bool) -> float:
-	return (TAKE_TIME if capture else 0.0) + MOVE_TIME * DROP
+static func landing() -> float:
+	return MOVE_TIME * DROP
 
 
-# dipanggil papan tiap bingkai: mulai pekerjaan baru dan jalankan bidak seirama tangan
+# dipanggil papan tiap bingkai: mulai gerakan baru dan jalankan bidak seirama tangan
 func step(delta: float) -> void:
 	var now := [board.last_from, board.last_to]
 	if now != _move:
@@ -341,12 +340,8 @@ func step(delta: float) -> void:
 			_carrier = 0 if board.pieces[now[1]] > 0 else 1
 			var mover: Player = _players[_carrier]
 			mover.t = 0.0
-			mover.jobs = []
-			if board.anim_taken != 0 and board.ghost_time < 1: # singkirkan dulu yang dimakan
-				mover.jobs.append({"ghost": true, "from": board._center(board.taken_square), "to": board.grave_position(board.dead.size() - 1),
-					"square": -1, "height": board.HEIGHT[absi(board.anim_taken)], "time": TAKE_TIME})
-			mover.jobs.append({"ghost": false, "from": board._center(now[0]), "to": board._center(now[1]),
-				"square": now[1], "height": board.HEIGHT[absi(board.pieces[now[1]])], "time": MOVE_TIME})
+			mover.jobs = [{"from": board._center(now[0]), "to": board._center(now[1]),
+				"square": now[1], "height": board.HEIGHT[absi(board.pieces[now[1]])], "time": MOVE_TIME}]
 	for i in 2:
 		var p: Player = _players[i]
 		if p.jobs.is_empty():
@@ -357,19 +352,11 @@ func step(delta: float) -> void:
 		var f: float = p.t / job.time
 		if i != _carrier:
 			continue
-		var u := smoothstep(GRAB, DROP, f)
-		if job.ghost:
-			board.ghost_time = u
-		else:
-			board.anim_time = u
+		board.anim_time = smoothstep(GRAB, DROP, f)
 		if before < GRAB and f >= GRAB:
-			touched.emit("take" if job.ghost else "lift")
+			touched.emit("lift")
 		if before < DROP and f >= DROP:
-			touched.emit("taken" if job.ghost else "placed")
-		if job.ghost and f >= 1.0:
-			p.jobs.pop_front()
-			p.t = 0.0
-		elif not job.ghost and f >= DROP:
+			touched.emit("placed")
 			_carrier = -1
 
 
@@ -419,7 +406,7 @@ func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, came
 			if f >= DROP:
 				held = job.to
 			elif f > GRAB:
-				held = board.ghost_position() if job.ghost else board.piece_position(job.square)
+				held = board.piece_position(job.square)
 			tip = held + Vector3(0, job.height * 0.8, 0)
 
 	var lean := 0.16 + s * 0.5

@@ -252,6 +252,8 @@ func _enter(base: String, action: String, extra: String) -> void:
 	_stop()
 	_base = base
 	watching = action == "watch"
+	if base == server and str(game.pref("id_teman", "")) == "": # supaya profilmu bisa dikunjungi
+		game.friends.sync()
 	game.hint(UI.s("Menghubungi server…", "Contacting server…"))
 	_call(action, extra, func(reply):
 		room = str(reply.get("room", ""))
@@ -314,6 +316,9 @@ func _apply(reply: Dictionary) -> void:
 			game.open_online(me, str(reply.get("black" if me == 1 else "white", "")))
 			if reply.get("spin", false) and reply.get("moves", []).is_empty():
 				game.setup.spin(me == 1, UI.s("Kamu", "You"), Callable())
+	var seen = reply.get("watchers", [])
+	if seen is Array:
+		game.set_watchers(seen)
 	var moves: Array = []
 	for m in reply.get("moves", []):
 		moves.append(int(m))

@@ -95,11 +95,13 @@ func handle(q: Dictionary) -> Dictionary:
 		nick = "Pemain"
 	var action := str(q.get("action", ""))
 	if action == "create":
-		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "chat": [], "seen": {}, "moves": [], "result": null, "winner": null}
+		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "chat": [], "watch": {}, "seen": {}, "moves": [], "result": null, "winner": null}
 		return _view("w")
 	if room.is_empty():
 		return _fail("room")
 	if action == "watch":
+		if room.watch.has(id) or room.watch.size() < 30:
+			room.watch[id] = {"n": nick, "c": str(q.get("code", "")).left(8), "t": Time.get_ticks_msec()}
 		return _view("s")
 	if action == "join" and room.ids.get("b") != id and not (room.status != "waiting" and room.ids.w == id):
 		if room.status != "waiting" or room.ids.w == id:
@@ -152,7 +154,11 @@ static func _char(q: Dictionary) -> int:
 
 
 func _view(me: String) -> Dictionary:
-	return {"ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
+	var watchers: Array = []
+	for w in room.watch.values():
+		if Time.get_ticks_msec() - w.t < 20000:
+			watchers.append({"n": w.n, "c": w.c})
+	return {"watchers": watchers, "ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
 		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner, "chat": room.chat, "wc": room.codes.w, "bc": room.codes.get("b"), "wk": room.chars.w, "bk": room.chars.get("b"), "spin": room.spin}
 
 
