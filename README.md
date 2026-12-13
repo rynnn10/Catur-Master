@@ -74,7 +74,7 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 ```sh
 sh godot/bangun.sh siapkan     # sekali setelah clone
 godot/MAIN.bat                 # main di laptop (MAIN.bat -e untuk editor)
-SIMULASI-HP.bat                # satu "HP" di laptop, lawannya HP asli
+SIMULASI-HP.bat                # dua "HP" di laptop: coba mabar dan pertemanan
 node test-server.js            # tes server
 godot --headless --path godot res://alat/uji.tscn   # tes alur (butuh internet)
 sh godot/bangun.sh             # bangun APK

@@ -2,7 +2,8 @@ extends Node
 # Musik + klip dari audio/, efek pendek dan 4 lagu disintesis langsung.
 
 const RATE := 22050
-const MUSIC_BOOST := 4.0 # dB
+const MUSIC_BOOST := 7.0 # dB
+const LOUD := 9.0 # dB tambahan untuk semua suara; limiter menjaga agar tidak pecah
 
 var _effects := {}
 var _wood := {} # nama -> pilihan rekaman kayu (sfx/, Kenney CC0)
@@ -19,6 +20,10 @@ var _effect_level := 1.0
 
 
 func _ready() -> void:
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.pre_gain_db = LOUD
+	limiter.ceiling_db = -0.3
+	AudioServer.add_bus_effect(0, limiter)
 	_fx_player.max_polyphony = 4
 	_fx_player.stream = AudioStreamPolyphonic.new()
 	add_child(_fx_player)
@@ -51,6 +56,38 @@ func _ready() -> void:
 	_add("win", b, 1.1)
 	_tone(b, 700, 0, .2, 0, .25, 250)
 	_add("undo", b, .21)
+	# lapisan untuk bidak makan: hantaman berat lalu gesekan
+	_tone(b, 130, 0, .18, 0, .8, 45)
+	_noise(b, 0, .09, .7, .6)
+	_noise(b, .07, .2, .25, .35)
+	_add("capture", b, .3)
+	# skak: tanda bahaya dua nada
+	for i in 2:
+		_tone(b, 740, i * .2, .17, 1, .3, 740)
+		_tone(b, 988, i * .2 + .08, .14, 1, .3, 988)
+	_add("check", b, .55)
+	# skakmat: gong
+	for n in [98.0, 147.0, 196.0, 293.0]:
+		_tone(b, n, 0, 1.4, 0, .25, n * 0.98)
+	_noise(b, 0, .12, .5, .5)
+	_add("mate", b, 1.45)
+	_noise(b, 0, .16, .12, .5) # angkat bidak
+	_tone(b, 300, 0, .12, 0, .2, 620)
+	_add("lift", b, .18)
+	_tone(b, 420, 0, .42, 2, .35, 1500)
+	_noise(b, 0, .4, .2, .3)
+	_add("send", b, .45)
+	_notes(b, .1, 0, .4, [784, 988, 1319])
+	_add("friend", b, .6)
+	_tone(b, 880, 0, .08, 0, .4, 1180)
+	_add("chat", b, .1)
+	var random := RandomNumberGenerator.new() # tepuk tangan
+	random.seed = 3
+	for i in 70:
+		_noise(b, random.randf() * 1.3, .03, .85, random.randf_range(.25, .6))
+	_add("applause", b, 1.4)
+	_notes(b, .2, 2, .35, [392, 330, 262, 196])
+	_add("lose", b, 1.1)
 
 
 static func _buffer(seconds: float) -> PackedFloat32Array:
@@ -110,7 +147,7 @@ static func _wav(mix: PackedFloat32Array, length: int, scale: float) -> AudioStr
 	var data := PackedByteArray()
 	data.resize(length * 2)
 	for i in length:
-		data.encode_s16(i * 2, int(clampf(mix[i], -1, 1) * scale))
+		data.encode_s16(i * 2, int(clampf(mix[i] * scale, -32000.0, 32000.0)))
 	var s := AudioStreamWAV.new()
 	s.format = AudioStreamWAV.FORMAT_16_BITS
 	s.mix_rate = RATE
@@ -119,7 +156,11 @@ static func _wav(mix: PackedFloat32Array, length: int, scale: float) -> AudioStr
 
 
 func _add(name: String, mix: PackedFloat32Array, length: float) -> void:
-	_effects[name] = _wav(mix, int(length * RATE), 32000)
+	var peak := 0.001
+	for v in mix:
+		peak = maxf(peak, absf(v))
+	var want := 0.35 if name in ["click", "tick"] else 0.9
+	_effects[name] = _wav(mix, int(length * RATE), 32000 * want / peak)
 	mix.fill(0)
 
 
@@ -182,9 +223,11 @@ static func _db(level: float) -> float:
 func fx(name: String) -> void:
 	if _effect_level <= 0 or not _fx_player.playing:
 		return
-	var stream: AudioStream = _wood[name].pick_random() if _wood.has(name) else _effects.get(name)
-	if stream:
-		_fx_player.get_stream_playback().play_stream(stream, 0, _db(_effect_level), randf_range(0.95, 1.05) if _wood.has(name) else 1.0)
+	var playback := _fx_player.get_stream_playback()
+	if _wood.has(name):
+		playback.play_stream(_wood[name].pick_random(), 0, _db(_effect_level), randf_range(0.95, 1.05))
+	if _effects.has(name):
+		playback.play_stream(_effects[name], 0, _db(_effect_level))
 
 
 # suara latar tempat main: 0 sunyi, 1 jam dinding, 2 gumam penonton, 3 kicau burung

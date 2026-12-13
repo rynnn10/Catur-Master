@@ -47,7 +47,9 @@ var menu_yaw := 0.0 # putaran halaman utama: berjalan sendiri, bisa digeser
 var menu_pitch := 34.0
 var menu_zoom := 1.0
 var _touched := -10.0 # kapan halaman utama terakhir digeser, detik
-var _ghost_time := 1.0 # bidak termakan yang sedang terpental
+var ghost_time := 1.0 # perjalanan bidak termakan ke samping papan, diatur tangan
+var dead: Array = [] # bidak termakan, urut waktu
+var _graves: Array = []
 var _camera := Camera3D.new()
 var _sky: ShaderMaterial
 var _shown: Array = [] # warna yang sedang tampil, mengejar warna tema
@@ -445,16 +447,15 @@ func _process(delta: float) -> void:
 	var pulse := 1 + 0.1 * sin(seconds * 6)
 	for mark in _marks:
 		mark.scale = Vector3(pulse, 1, pulse)
-	if anim_time <= 0.0:
-		_ghost_time = 0.0
-	elif anim_time > 0.85:
-		_ghost_time = minf(1.0, _ghost_time + delta / 0.45)
-	_ghost.visible = anim_taken != 0 and _ghost_time < 1
-	if _ghost.visible: # bidak yang dimakan: terpental, berputar, mengecil
+	if not table.carrying():
+		ghost_time = minf(1.0, ghost_time + delta / ANIM)
+	var flying := anim_taken != 0 and ghost_time < 1
+	_ghost.visible = flying
+	if flying:
 		_ghost.mesh = _meshes[absi(anim_taken)]
 		_ghost.material_override = _piece_material(anim_taken > 0)
-		var turn := Basis(Vector3(1, 0.3, 0.6).normalized(), deg_to_rad(540 * _ghost_time)).scaled(Vector3.ONE * maxf(0.001, 1 - _ghost_time))
-		_ghost.transform = Transform3D(turn, _center(taken_square) + Vector3(_ghost_time * 1.2, 2.4 * _ghost_time, 0))
+		_ghost.transform = Transform3D(Basis(), ghost_position())
+	_show_graves(flying)
 	for i in range(_bits.size() - 1, -1, -1):
 		var bit: Dictionary = _bits[i]
 		bit.age += delta
@@ -485,6 +486,40 @@ func _update_camera(delta: float, seconds: float) -> void:
 	var b := deg_to_rad(menu_pitch if menu else pitch)
 	_camera.position = Vector3(cos(b) * sin(a), sin(b), cos(b) * cos(a)) * distance * (1.0 + 0.08 * lift)
 	_camera.look_at(look)
+
+
+# tempat bidak termakan ke-n: hitam di kanan putih, putih di kiri
+func grave_position(n: int) -> Vector3:
+	var value: int = dead[n]
+	var same := 0
+	for i in n:
+		if signi(dead[i]) == signi(value):
+			same += 1
+	var side := 1.0 if value < 0 else -1.0
+	return Vector3(4.85 * side, -0.6, same * 0.52 - 3.9)
+
+
+func ghost_position() -> Vector3:
+	var from := _center(maxi(0, taken_square))
+	var to := grave_position(dead.size() - 1) if not dead.is_empty() else from
+	var at := from.lerp(to, ghost_time)
+	at.y += sin(PI * ghost_time) * 1.6
+	return at
+
+
+func _show_graves(flying: bool) -> void:
+	while _graves.size() < dead.size():
+		var node := MeshInstance3D.new()
+		node.scale = Vector3.ONE * 0.7
+		add_child(node)
+		_graves.append(node)
+	for i in _graves.size():
+		var node: MeshInstance3D = _graves[i]
+		node.visible = i < dead.size() and not (flying and i == dead.size() - 1)
+		if node.visible:
+			node.mesh = _meshes[absi(dead[i])]
+			node.material_override = _piece_material(dead[i] > 0)
+			node.position = grave_position(i)
 
 
 # letak bidak di petak itu, termasuk saat sedang dibawa

@@ -85,11 +85,14 @@ func _living_room() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(WALL * 2, WALL * 2)
 	floor_node.mesh = plane
-	floor_node.material_override = Table.wood(Color("8a5a2e"), 0.55)
+	floor_node.material_override = Table._material(Color("3f4a5a"), 0.9)
 	floor_node.position.y = FLOOR
 	add_child(floor_node)
-	_part(Table._tube(12.0, 12.0, 0.06), Color("6e2136"), Vector3(0, FLOOR + 0.04, 0))
-	_part(Table._tube(9.5, 9.5, 0.06), Color("8d6c45"), Vector3(0, FLOOR + 0.08, 0))
+	_part(Table._tube(12.0, 12.0, 0.06), Color("1b2745"), Vector3(0, FLOOR + 0.04, 0))
+	_part(Table._tube(9.5, 9.5, 0.06), Color("2c3b63"), Vector3(0, FLOOR + 0.08, 0))
+	for i in range(-5, 6): # garis ubin
+		_part(Table._box(Vector3(WALL * 2, 0.02, 0.08)), Color("2c3442"), Vector3(0, FLOOR + 0.01, i * 4.0))
+		_part(Table._box(Vector3(0.08, 0.02, WALL * 2)), Color("2c3442"), Vector3(i * 4.0, FLOOR + 0.01, 0))
 	var walls := _walls(Color("b98d6a"), Color("5a3820"))
 	for i in [0, 2]: # jendela malam
 		for x in [-9.0, 9.0]:

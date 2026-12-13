@@ -84,6 +84,7 @@ func _ready() -> void:
 	board.theme_index = pref("theme", 0) % Board.THEMES.size()
 	board.square_tapped.connect(tap_square)
 	add_child(board)
+	board.table.touched.connect(_piece_sound)
 	add_child(layer)
 	online = Online.new()
 	online.game = self
@@ -107,6 +108,7 @@ func _ready() -> void:
 		set_pref("seen", Update.version())
 		updater.history()
 	updater.check()
+	friends.check_requests.call_deferred()
 
 
 # animasi pembuka, lanjutan layar awal Android yang warnanya sama
@@ -430,6 +432,8 @@ func show_menu(animate := true) -> void:
 	board.check = -1
 	board.anim_time = 1
 	board.anim_taken = 0
+	board.dead = []
+	board.ghost_time = 1.0
 	board.refresh()
 	menu.visible = true
 	hud.visible = false
@@ -667,6 +671,23 @@ func set_language(index: int) -> void:
 
 # ---------- panduan ----------
 
+# contoh bergerak tiap bidak
+const PIECE_DEMOS := {
+	6: {"pieces": {"c3": 6}, "dots": ["b2", "b3", "b4", "c2", "c4", "d2", "d3", "d4"], "steps": [[["c3", "d4"]]]},
+	5: {"pieces": {"b2": 5}, "dots": ["b3", "b4", "b5", "c2", "d2", "e2", "c3", "d4", "e5"], "steps": [[["b2", "e5"]], [["e5", "e1"]]]},
+	4: {"pieces": {"b2": 4}, "dots": ["b3", "b4", "b5", "c2", "d2", "e2", "a2", "b1"], "steps": [[["b2", "b5"]], [["b5", "e5"]]]},
+	3: {"pieces": {"b1": 3}, "dots": ["a2", "c2", "d3", "e4"], "steps": [[["b1", "e4"]], [["e4", "c2"]]]},
+	2: {"pieces": {"c2": 2, "b3": 1, "c3": 1, "d3": 1}, "dots": ["a1", "a3", "b4", "d4", "e3", "e1"], "steps": [[["c2", "d4"]]]},
+	1: {"pieces": {"b2": 1}, "dots": ["b3", "b4"], "steps": [[["b2", "b4"]], [["b4", "b5", "", 5]]]},
+}
+
+
+func _demo(parent: Node, data: Dictionary, note := "") -> void:
+	if note != "":
+		UI.label(parent, note, 13, Color.WHITE, false, HORIZONTAL_ALIGNMENT_LEFT)
+	parent.add_child(Widgets.Demo.new(data))
+
+
 func _piece_row(parent: Node, type: int, title: String, detail: String) -> void:
 	var h := UI.row(parent, 10)
 	h.add_child(Widgets.Coin.new(type, true, 42))
@@ -674,6 +695,7 @@ func _piece_row(parent: Node, type: int, title: String, detail: String) -> void:
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.label(words, title, 15, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
 	UI.label(words, detail, 13, Color("cfc8e8"), false, HORIZONTAL_ALIGNMENT_LEFT)
+	_demo(parent, PIECE_DEMOS[type])
 
 
 func show_guide() -> void:
@@ -689,10 +711,29 @@ func show_guide() -> void:
 	_piece_row(army, 3, UI.s("Gajah  •  3 poin", "Bishop  •  3 pts"), UI.s("Diagonal saja", "Diagonals only"))
 	_piece_row(army, 2, UI.s("Kuda  •  3 poin", "Knight  •  3 pts"), UI.s("Bentuk huruf L, bisa melompat", "L shape, can jump"))
 	_piece_row(army, 1, UI.s("Pion  •  1 poin", "Pawn  •  1 pt"), UI.s("Maju 1 (2 dari awal), makan menyerong", "Forward 1 (2 from start), captures diagonally"))
-	UI.section(p.body, "sparkle", UI.s("Jurus khusus", "Special moves"), UI.PURPLE, UI.s("• Rokade: raja geser 2 kotak ke arah benteng, jika keduanya belum pernah jalan, jalur kosong, dan raja tidak sedang atau melewati skak.\n• En passant: pion lawan yang baru maju 2 kotak ke samping pionmu boleh dimakan menyerong, hanya pada giliran itu.\n• Promosi: pion di ujung papan berubah jadi bidak lain.",
-		"• Castling: move the king 2 squares toward a rook if neither has moved, the path is empty, and the king is not in or through check.\n• En passant: an enemy pawn that just advanced 2 squares beside yours can be captured diagonally, that turn only.\n• Promotion: a pawn reaching the far side becomes another piece."))
-	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Satu WiFi: main tanpa internet, tanpa skor\n• Room penuh: bisa ikut menonton\n• Teman: tombol Teman, lalu tukar ID\n• Tombol Pesan: kirim emot dan ucapan ke lawan\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
-		"• Create a room and send the code to a friend\n• Same WiFi: play without internet, no score\n• Room full: you can watch\n• Friends: tap Friends and swap IDs\n• Chat button: send faces and messages\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
+	var eat := UI.section(p.body, "target", UI.s("Makan bidak", "Capturing"), UI.RED)
+	_demo(eat, {"pieces": {"a2": 4, "d2": -2}, "dots": ["d2"], "steps": [[["a2", "d2"]]]},
+		UI.s("Jalan ke petak lawan untuk memakannya.", "Move onto an enemy to capture it."))
+	_demo(eat, {"pieces": {"b2": 1, "c3": -3}, "dots": ["c3"], "steps": [[["b2", "c3"]]]},
+		UI.s("Pion makan menyerong, bukan lurus.", "Pawns capture diagonally, not straight."))
+	var special := UI.section(p.body, "sparkle", UI.s("Jurus khusus", "Special moves"), UI.PURPLE)
+	_demo(special, {"cols": 8, "rows": 3, "pieces": {"a1": 4, "e1": 6, "h1": 4}, "dots": ["g1"], "steps": [[["e1", "g1"], ["h1", "f1"]]]},
+		UI.s("Rokade: raja geser 2 kotak ke arah benteng. Syarat: keduanya belum jalan, jalur kosong, raja tidak skak.",
+			"Castling: king moves 2 toward a rook. Neither has moved, path empty, king not in check."))
+	_demo(special, {"pieces": {"b3": 1, "c5": -1}, "steps": [[["c5", "c3"]], [["b3", "c4", "c3"]]]},
+		UI.s("En passant: pion lawan yang baru maju 2 kotak ke sampingmu boleh dimakan menyerong, hanya giliran itu.",
+			"En passant: a pawn that just advanced 2 beside yours can be captured diagonally, that turn only."))
+	_demo(special, {"pieces": {"b4": 1}, "dots": ["b5"], "steps": [[["b4", "b5", "", 5]]], "caption": UI.s("PROMOSI!", "PROMOTION!")},
+		UI.s("Promosi: pion di ujung papan berubah jadi bidak lain.", "Promotion: a pawn reaching the far side becomes another piece."))
+	var king := UI.section(p.body, "crown", UI.s("Skak, skakmat, seri", "Check, mate, draw"), UI.AMBER)
+	_demo(king, {"pieces": {"a5": -6, "d1": 4, "e1": 6}, "steps": [[["d1", "a1"]]], "danger": "a5", "caption": UI.s("SKAK!", "CHECK!")},
+		UI.s("Skak: raja diserang dan wajib diselamatkan.", "Check: the king is attacked and must be saved."))
+	_demo(king, {"pieces": {"b5": -6, "a4": -1, "b4": -1, "c4": -1, "e1": 4, "a1": 6}, "steps": [[["e1", "e5"]]], "danger": "b5", "caption": UI.s("SKAKMAT!", "CHECKMATE!")},
+		UI.s("Skakmat: raja diserang dan tidak bisa lolos. Permainan selesai.", "Checkmate: no escape. The game is over."))
+	_demo(king, {"pieces": {"a5": -6, "e3": 5, "d1": 6}, "steps": [[["e3", "b3"]]], "caption": UI.s("SERI: PAT", "STALEMATE")},
+		UI.s("Pat: tidak diskak tetapi tidak punya langkah. Hasilnya seri.", "Stalemate: not in check but no legal move. A draw."))
+	UI.section(p.body, "online", UI.s("Mabar & skor", "Online & score"), UI.BLUE, UI.s("• Buat room, lalu kirim kodenya ke teman\n• Satu WiFi: main tanpa internet, tanpa skor\n• Room penuh: bisa ikut menonton\n• Teman: kirim permintaan ke ID teman, berteman setelah diterima\n• Tombol Pesan: kirim emot dan ucapan ke lawan\n• Menang +30, seri +10, kalah +2\n• Menghilang 2 menit dianggap kalah",
+		"• Create a room and send the code to a friend\n• Same WiFi: play without internet, no score\n• Room full: you can watch\n• Friends: send a request to an ID, friends once accepted\n• Chat button: send faces and messages\n• Win +30, draw +10, loss +2\n• Vanishing for 2 minutes forfeits"))
 	UI.section(p.body, "handshake", UI.s("Seri", "Draws"), UI.GREY, UI.s("Pat, bidak tidak cukup, posisi terulang 3 kali, atau 50 langkah.", "Stalemate, insufficient material, threefold repetition, or 50 moves."))
 	UI.section(p.body, "crown", UI.s("Tips juara", "Winning tips"), UI.PINK, UI.s("• Kuasai kotak tengah\n• Keluarkan kuda dan gajah lebih awal\n• Amankan raja dengan rokade",
 		"• Control the centre\n• Develop knights and bishops early\n• Castle to protect your king"))
@@ -910,7 +951,7 @@ func show_chat(white: bool, emo: int, text: String) -> void:
 		at = camera.unproject_position(board.table.head_point(white)) + Vector2(70, 0)
 	bubble.position = (at - bubble.size / 2).clamp(Vector2(8, 180), view - bubble.size - Vector2(8, 90))
 	UI.pop_in(bubble)
-	sound.fx("select")
+	sound.fx("chat")
 	get_tree().create_timer(4.0).timeout.connect(func():
 		if is_instance_valid(bubble):
 			bubble.queue_free())
@@ -1005,6 +1046,12 @@ func refresh(animate: int) -> void:
 		@warning_ignore("integer_division")
 		board.rook_to = (from + to) / 2 if castled else -1
 		board.anim_time = 0.0
+	board.dead = []
+	for i in moves.size():
+		var sq: int = states[i].capture_square(moves[i])
+		if sq >= 0:
+			board.dead.append(states[i].board[sq])
+	board.ghost_time = 0.0 if animate >= 0 and board.anim_taken != 0 else 1.0
 	board.refresh()
 	if over:
 		show_status(UI.s("Permainan selesai", "Game over"), "flag", now.turn)
@@ -1027,6 +1074,20 @@ func show_status(message: String, icon: String, turn: int) -> void:
 		child.queue_free()
 	UI.badge(status_badge, icon, UI.AMBER if turn == 1 else UI.PURPLE, 34)
 	UI.pop_in(status_panel)
+
+
+# bunyi mengikuti tangan: angkat, taruh, dan bidak yang dimakan
+func _piece_sound(what: String) -> void:
+	var m: int = moves.back() if not moves.is_empty() else 0
+	match what:
+		"take":
+			sound.fx("capture")
+		"taken":
+			sound.fx("select")
+		"lift":
+			sound.fx("lift")
+		"placed":
+			sound.fx("promote" if Chess.promo_of(m) != 0 else "move")
 
 
 func show_captured() -> void:
@@ -1110,14 +1171,14 @@ func apply_move(m: int) -> void:
 	refresh(moves.size() - 1)
 
 	var ticket := generation
-	get_tree().create_timer(Table.MOVE_TIME * Table.DROP).timeout.connect(func():
+	var land := Table.landing(taken >= 0)
+	get_tree().create_timer(land).timeout.connect(func():
 		if ticket != generation:
 			return
-		sound.fx("promote" if Chess.promo_of(m) != 0 else "capture" if taken >= 0 else "move")
 		if castled:
-			get_tree().create_timer(0.15).timeout.connect(sound.fx.bind("move"))
+			sound.fx("move")
 		if taken >= 0:
-			board.celebrate(taken, 36)
+			board.celebrate(board.anim_to, 36)
 			buzz(90)
 		elif mine:
 			buzz(35))
@@ -1125,7 +1186,9 @@ func apply_move(m: int) -> void:
 		end_game(result)
 	else:
 		if next.in_check():
-			flash_check()
+			get_tree().create_timer(land).timeout.connect(func():
+				if ticket == generation:
+					flash_check())
 		think()
 
 
@@ -1163,6 +1226,7 @@ func end_game(result: int) -> void:
 		else UI.s("Aturan 50 langkah.", "50-move rule.")
 	if mate:
 		sound.clip("skakmat.mp3")
+		sound.fx("mate")
 	celebrate(title, message, won, mate)
 
 
@@ -1173,8 +1237,11 @@ func celebrate(title: String, message: String, won: bool, decided: bool) -> void
 		return
 	sound.music(false)
 	sound.clip("seri.mp3" if not decided else "menang.wav" if won else "kalah.mp3")
+	if not won and decided:
+		sound.fx("lose")
 	if won:
 		sound.fx("win")
+		sound.fx("applause")
 		for i in 5:
 			get_tree().create_timer(i * 0.28).timeout.connect(board.celebrate.bind(-1, 60))
 	await get_tree().create_timer(1.5 if won else 0.2).timeout
@@ -1199,7 +1266,8 @@ func think() -> void:
 	if over or mode != CPU or not waiting_turn():
 		return
 	var ticket := generation
-	await get_tree().create_timer(Table.MOVE_TIME).timeout # tunggu tanganmu selesai
+	var capture: bool = not moves.is_empty() and states[moves.size() - 1].capture_square(moves.back()) >= 0
+	await get_tree().create_timer(Table.landing(capture) + 0.4).timeout # tunggu tanganmu selesai
 	if ticket != generation:
 		return
 	var thread := Thread.new()

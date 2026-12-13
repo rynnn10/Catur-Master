@@ -385,3 +385,120 @@ class Wheel extends Control:
 		draw_circle(c, r * 0.2, UI.GOLD, true, -1.0, true)
 		draw_circle(c, r * 0.11, Color("6b3f22"), true, -1.0, true)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(-13, -r - 17), c + Vector2(13, -r - 17), c + Vector2(0, -r + 14)]), Color("e11d48"))
+
+
+# Surat terbang dari kiri ke kanan; setelah sampai muncul hati.
+class Flight extends Control:
+	signal landed
+	var heart := false
+	var t := 0.0
+
+	func _init(accepted: bool) -> void:
+		heart = accepted
+		custom_minimum_size.y = 90
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		var before := t
+		t += delta / 1.4
+		if before < 1.0 and t >= 1.0:
+			landed.emit()
+		queue_redraw()
+
+	func _at(u: float) -> Vector2:
+		return Vector2(lerpf(12, size.x - 12, u), size.y * 0.65 - sin(PI * u) * size.y * 0.5)
+
+	func _draw() -> void:
+		for i in 17:
+			draw_circle(_at(i / 16.0), 2.2, Color(1, 1, 1, 0.55 if i / 16.0 <= t else 0.18))
+		if t < 1.0:
+			var at := _at(t * t * (3 - 2 * t))
+			draw_set_transform(at, sin(t * 14) * 0.18, Vector2.ONE)
+			draw_rect(Rect2(-17, -12, 34, 24), Color("fff7e0"))
+			draw_polyline(PackedVector2Array([Vector2(-17, -12), Vector2(0, 3), Vector2(17, -12)]), Color("b7791f"), 2.5, true)
+			draw_rect(Rect2(-17, -12, 34, 24), Color("b7791f"), false, 2.0)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
+		var pulse := 1.0 + 0.12 * sin(t * 9)
+		var c := size / 2
+		if heart:
+			for side in [-1.0, 1.0]:
+				draw_circle(c + Vector2(side * 9, -6) * pulse, 11 * pulse, Color("ff5c8a"))
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-19.5, -1) * pulse, c + Vector2(19.5, -1) * pulse, c + Vector2(0, 21) * pulse]), Color("ff5c8a"))
+		else:
+			draw_circle(c, 22 * pulse, Color("10b981"))
+			draw_polyline(PackedVector2Array([c + Vector2(-11, 0), c + Vector2(-3, 9), c + Vector2(12, -8)]), Color.WHITE, 5.0, true)
+		for i in 8:
+			var dir := Vector2.from_angle(i * TAU / 8)
+			var far := fmod(t - 1.0, 1.0)
+			draw_circle(c + dir * (26 + far * 26), 3.0 * (1.0 - far), UI.GOLD)
+
+
+# Pratinjau bergerak untuk panduan: papan kecil yang memainkan satu contoh berulang.
+# pieces: {"c3": 5} (positif putih); steps: tiap langkah daftar [dari, ke, bidak dimakan di petak lain, jadi]
+class Demo extends Control:
+	const STEP := 0.8
+	var cols := 5
+	var rows := 5
+	var pieces := {}
+	var steps: Array = []
+	var dots: Array = []
+	var danger := "" # petak raja yang diserang di akhir
+	var caption := ""
+	var t := 0.0
+
+	func _init(data: Dictionary) -> void:
+		cols = data.get("cols", 5)
+		rows = data.get("rows", 5)
+		pieces = data.pieces
+		steps = data.get("steps", [])
+		dots = data.get("dots", [])
+		danger = data.get("danger", "")
+		caption = data.get("caption", "")
+		custom_minimum_size = Vector2(cols, rows) * 34 + Vector2(0, 30 if caption != "" else 0)
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		t = fmod(t + delta, 1.0 + steps.size() * STEP + 1.6)
+		if is_visible_in_tree():
+			queue_redraw()
+
+	func _cell(name: String) -> Vector2:
+		return Vector2((name.unicode_at(0) - 97 + 0.5) * 34, (rows - int(name.substr(1)) + 0.5) * 34)
+
+	func _draw() -> void:
+		for x in cols:
+			for y in rows:
+				draw_rect(Rect2(x * 34, y * 34, 34, 34), Color("e8d6b0") if (x + y) % 2 == 0 else Color("8a6a48"))
+		var now := pieces.duplicate()
+		var moving := {} # petak asal -> posisi layar
+		var done := int(floorf((t - 1.0) / STEP)) if t > 1.0 else -1
+		var part := clampf(((t - 1.0) - done * STEP) / (STEP * 0.8), 0.0, 1.0) if done >= 0 else 0.0
+		for i in mini(done + 1, steps.size()):
+			for move in steps[i]:
+				var type: int = now.get(move[0], 0)
+				if i < done or part >= 1.0:
+					now.erase(move[0])
+					if move.size() > 2 and move[2] != "":
+						now.erase(move[2])
+					now[move[1]] = (move[3] * signi(type)) if move.size() > 3 else type
+				else:
+					var u := part * part * (3 - 2 * part)
+					moving[move[0]] = _cell(move[0]).lerp(_cell(move[1]), u) + Vector2(0, -sin(PI * u) * 12)
+		if danger != "" and done >= steps.size():
+			draw_rect(Rect2(_cell(danger) - Vector2(17, 17), Vector2(34, 34)), Color(1, 0.15, 0.15, 0.5 + 0.35 * sin(t * 12)))
+		if t < 1.0 + STEP * 0.5:
+			for d in dots:
+				draw_circle(_cell(d), 7 + sin(t * 8), Color("22e06b", 0.9))
+		for key in now:
+			if not moving.has(key):
+				Widgets.coin(self, absi(now[key]), now[key] > 0, _cell(key), 14)
+		for key in moving:
+			Widgets.coin(self, absi(now[key]), now[key] > 0, moving[key], 15)
+		if caption != "" and done >= steps.size():
+			var font := UI.bold()
+			var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			var at := Vector2((size.x - width) / 2, rows * 34 + 24)
+			draw_rect(Rect2(at + Vector2(-10, -20), Vector2(width + 20, 28)), Color(0.1, 0.05, 0.25, 0.9))
+			draw_string(font, at, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UI.GOLD)

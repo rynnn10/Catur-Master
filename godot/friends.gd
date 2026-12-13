@@ -2,6 +2,7 @@ extends Node
 # ID pemain, daftar teman, dan salinan profil di server (server/Code.gs).
 
 var game # main.gd
+var _last := {} # jawaban daftar teman terakhir
 
 
 # Kirim profil ke server; jawabannya berisi ID teman, daftar teman, dan permintaan masuk.
@@ -41,17 +42,34 @@ func open() -> void:
 	_act("friends", "")
 
 
-func _act(action: String, friend: String) -> void:
+func _act(action: String, friend: String, then := Callable()) -> void:
 	sync(action, friend, func(reply):
 		if reply.get("ok", false):
-			_show(reply)
+			_last = reply
+			(then if then.is_valid() else _show).call(reply)
 		else:
 			game.hint(explain(str(reply.get("error", "?")))))
 
 
-func _show(reply: Dictionary) -> void:
-	var p := GamePopup.new(UI.s("Teman", "Friends"), "users", UI.BLUE)
+# beri tahu sekali bila ada yang mengajak berteman
+func check_requests() -> void:
+	if str(game.pref("id_teman", "")) == "":
+		return
+	sync("friends", "", func(reply):
+		var waiting: int = reply.get("requests", []).size()
+		if waiting > 0:
+			game.hint(UI.s("%d permintaan pertemanan menunggu. Buka Teman.", "%d friend request(s) waiting. Open Friends.") % waiting))
+
+
+func _popup(title: String, color: Color, icon := "users") -> GamePopup:
+	var p := GamePopup.new(title, icon, color)
 	p.instant = is_instance_valid(game.popup)
+	return p
+
+
+func _show(reply: Dictionary) -> void:
+	_last = reply
+	var p := _popup(UI.s("Teman", "Friends"), UI.BLUE)
 	var mine := str(reply.get("code", ""))
 	var me := UI.section(p.body, "star", UI.s("ID kamu", "Your ID"), UI.AMBER)
 	UI.shiny(me, mine, 30)
@@ -59,52 +77,140 @@ func _show(reply: Dictionary) -> void:
 		DisplayServer.clipboard_set(mine)
 		game.hint(UI.s("ID disalin. Kirim ke temanmu.", "ID copied. Send it to a friend.")))
 
-	var friends: Array = reply.get("friends", [])
-	UI.label(p.body, UI.s("Temanmu: %d orang", "Your friends: %d") % friends.size(), 18, UI.GOLD, true)
-	for person in reply.get("requests", []):
-		var box := _person(p.body, person, UI.s("Ingin berteman", "Wants to be friends"), UI.PINK)
-		var code := str(person.get("c", ""))
-		_button(box, UI.s("Terima", "Accept"), UI.GREEN, func(): _act("friend_accept", code))
-		_button(box, UI.s("Tolak", "Decline"), UI.GREY, func(): _act("friend_remove", code))
-
-	if friends.is_empty():
-		UI.label(p.body, UI.s("Belum ada teman. Bagikan ID kamu.", "No friends yet. Share your ID."), 14, UI.TEXT)
-	for person in friends:
-		var box := _person(p.body, person, "%d %s  •  %d %s" % [int(person.get("s", 0)), UI.s("poin", "pts"), int(person.get("w", 0)), UI.s("menang", "wins")], UI.SKY)
-		var code := str(person.get("c", ""))
-		_button(box, UI.s("Hapus teman", "Remove"), UI.GREY, func(): _act("friend_remove", code))
+	_button(p.body, UI.s("Daftar teman  (%d)", "Friend list  (%d)") % reply.get("friends", []).size(), UI.SKY, _list)
+	var waiting: int = reply.get("requests", []).size()
+	_button(p.body, UI.s("Permintaan masuk  (%d)", "Incoming requests  (%d)") % waiting, UI.PINK if waiting > 0 else UI.GREY, _requests)
 
 	var add := UI.section(p.body, "handshake", UI.s("Tambah teman", "Add a friend"), UI.GREEN)
 	var field: LineEdit = game.online._field(UI.s("ID teman (8 huruf/angka)", "Friend ID (8 characters)"), "", 8)
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add.add_child(field)
-	_button(add, UI.s("Kirim permintaan", "Send request"), UI.GREEN, func():
+	_button(add, UI.s("Cari & kirim permintaan", "Find and send request"), UI.GREEN, func():
 		var code := field.text.strip_edges().to_upper()
 		if code.length() != 8:
 			game.hint(UI.s("ID teman 8 huruf/angka.", "A friend ID has 8 characters."))
 		else:
-			_act("friend_add", code))
+			ask(code))
 
-	var backup := UI.section(p.body, "box", UI.s("Pindah HP", "New phone"), UI.PURPLE,
-		UI.s("Kode cadangan mengembalikan profil, skor, dan teman. Jangan dibagikan ke orang lain.", "The backup code restores your profile, score and friends. Keep it private."))
-	_button(backup, UI.s("Salin kode cadangan", "Copy backup code"), UI.PURPLE, func():
+	_button(p.body, UI.s("Pindah HP", "New phone"), UI.PURPLE, _backup)
+	p.button(UI.s("Kembali", "Back"), UI.GREY)
+	game.show_popup(p)
+
+
+func _list() -> void:
+	var friends: Array = _last.get("friends", [])
+	var p := _popup(UI.s("Daftar Teman (%d)", "Friends (%d)") % friends.size(), UI.SKY)
+	if friends.is_empty():
+		UI.label(p.body, UI.s("Belum ada teman.\nBagikan ID kamu, lalu tunggu diterima.", "No friends yet.\nShare your ID and wait to be accepted."), 14, UI.TEXT)
+	for person in friends:
+		var code := str(person.get("c", ""))
+		var box := _person(p.body, person, "%d %s  •  %d %s" % [int(person.get("s", 0)), UI.s("poin", "pts"), int(person.get("w", 0)), UI.s("menang", "wins")], UI.SKY)
+		var row := UI.row(box, 8)
+		_half(row, UI.s("Lihat profil", "View profile"), UI.SKY, visit.bind(code))
+		_half(row, UI.s("Hapus", "Remove"), UI.GREY, _confirm.bind(person, UI.s("Hapus dari daftar teman?", "Remove from your friends?"),
+			UI.s("Ya, hapus", "Yes, remove"), func(): _act("friend_remove", code), _list))
+	p.button(UI.s("Kembali", "Back"), UI.GREY, func(): _show(_last))
+	game.show_popup(p)
+
+
+func _requests() -> void:
+	var requests: Array = _last.get("requests", [])
+	var p := _popup(UI.s("Permintaan Masuk", "Incoming Requests"), UI.PINK, "handshake")
+	if requests.is_empty():
+		UI.label(p.body, UI.s("Tidak ada permintaan.", "No requests."), 14, UI.TEXT)
+	for person in requests:
+		var code := str(person.get("c", ""))
+		var box := _person(p.body, person, UI.s("Ingin berteman denganmu", "Wants to be your friend"), UI.PINK)
+		var row := UI.row(box, 8)
+		_half(row, UI.s("Terima", "Accept"), UI.GREEN, _accept.bind(person))
+		_half(row, UI.s("Tolak", "Decline"), UI.GREY, func(): _act("friend_remove", code, func(_r): _requests()))
+	p.button(UI.s("Kembali", "Back"), UI.GREY, func(): _show(_last))
+	game.show_popup(p)
+
+
+func _backup() -> void:
+	var p := _popup(UI.s("Pindah HP", "New Phone"), UI.PURPLE, "box")
+	UI.label(p.body, UI.s("Kode cadangan mengembalikan profil, skor, dan teman.\nJangan dibagikan ke orang lain.", "The backup code restores your profile, score and friends.\nKeep it private."), 13, UI.TEXT)
+	_button(p.body, UI.s("Salin kode cadangan", "Copy backup code"), UI.PURPLE, func():
 		DisplayServer.clipboard_set(game.player_id())
 		game.hint(UI.s("Kode cadangan disalin. Simpan baik-baik.", "Backup code copied. Keep it safe.")))
 	var old: LineEdit = game.online._field(UI.s("Tempel kode cadangan lama", "Paste an old backup code"), "", 36)
-	backup.add_child(old)
-	_button(backup, UI.s("Pulihkan", "Restore"), UI.GREY, func(): restore(old.text.strip_edges()))
-	p.button(UI.s("Kembali", "Back"), UI.GREY)
+	p.body.add_child(old)
+	_button(p.body, UI.s("Pulihkan", "Restore"), UI.GREEN, func(): restore(old.text.strip_edges()))
+	p.button(UI.s("Kembali", "Back"), UI.GREY, func(): _show(_last))
 	game.show_popup(p)
+
+
+func _confirm(person: Dictionary, question: String, yes: String, action: Callable, back: Callable) -> void:
+	var p := _popup(str(person.get("n", "?")), UI.GREEN, "handshake")
+	p.cancelable = false
+	face(p.body, person, 104)
+	UI.label(p.body, question, 16, Color.WHITE, true)
+	p.add_button(yes, UI.GREEN, action)
+	p.button(UI.s("Batal", "Cancel"), UI.GREY, back)
+	game.show_popup(p)
+
+
+# cari pemain lalu minta persetujuan sebelum apa pun dikirim
+func ask(code: String) -> void:
+	game.hint(UI.s("Mencari pemain…", "Looking up player…"))
+	sync("view", code, func(reply):
+		var person = reply.get("profile")
+		if not person is Dictionary:
+			game.hint(explain(str(reply.get("error", "?"))))
+		elif code == game.pref("id_teman", ""):
+			game.hint(explain("self"))
+		elif reply.get("friend", false):
+			game.hint(UI.s("Kalian sudah berteman.", "You are already friends."))
+		elif reply.get("pending", false):
+			game.hint(UI.s("Permintaanmu masih menunggu diterima.", "Your request is still waiting."))
+		elif _last.get("requests", []).any(func(r): return r.get("c") == code):
+			_accept(person)
+		else:
+			_confirm(person, UI.s("Kirim permintaan pertemanan?", "Send a friend request?"), UI.s("Kirim permintaan", "Send request"),
+				func(): _act("friend_add", code, func(_r): _flight(person, false)), func(): _show(_last)))
+
+
+func _accept(person: Dictionary) -> void:
+	_confirm(person, UI.s("Terima sebagai temanmu?", "Accept as your friend?"), UI.s("Ya, terima", "Yes, accept"),
+		func(): _act("friend_accept", str(person.get("c", "")), func(_r): _flight(person, true)), _requests)
+
+
+# animasi surat terbang dari kamu ke dia
+func _flight(person: Dictionary, accepted: bool) -> void:
+	var p := _popup(UI.s("Berteman!", "Friends!") if accepted else UI.s("Mengirim…", "Sending…"), UI.GREEN, "handshake")
+	p.cancelable = false
+	var row := UI.row(p.body, 6)
+	game.profile._avatar(row, game.pref("avatar", 1), 64)
+	var flight := Widgets.Flight.new(accepted)
+	flight.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(flight)
+	face(row, person, 64)
+	var note := UI.label(p.body, "", 15, UI.GOLD, true)
+	var name := str(person.get("n", "?"))
+	flight.landed.connect(func():
+		game.sound.fx("friend")
+		game.buzz(60)
+		note.text = UI.s("Kamu dan %s sekarang berteman.", "You and %s are now friends.") % name if accepted \
+			else UI.s("Terkirim! Menunggu %s menerima.", "Sent! Waiting for %s to accept.") % name)
+	p.button("OK", UI.BLUE, func(): _show(_last))
+	game.show_popup(p)
+	game.sound.fx("send")
 
 
 func _person(parent: Node, person: Dictionary, detail: String, color: Color) -> VBoxContainer:
 	var box := UI.section(parent, "", str(person.get("n", "?")), color)
 	var row := UI.row(box, 10)
-	face(row, person, 46)
+	face(row, person, 52)
 	var place: Array = [_clean(person.get("k")), _clean(person.get("v"))].filter(func(t): return t != "")
-	UI.label(row, detail + ("" if place.is_empty() else "\n" + ", ".join(PackedStringArray(place))), 13, UI.TEXT, false, HORIZONTAL_ALIGNMENT_LEFT)
-	var code := str(person.get("c", ""))
-	_button(box, UI.s("Lihat profil", "View profile"), UI.SKY, func(): visit(code))
+	var words := UI.label(row, detail + ("" if place.is_empty() else "\n" + ", ".join(PackedStringArray(place))), 13, UI.TEXT, false, HORIZONTAL_ALIGNMENT_LEFT)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return box
+
+
+func _half(parent: Node, text: String, color: Color, action: Callable) -> void:
+	_button(parent, text, color, action)
+	parent.get_child(-1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 static func _clean(value) -> String:
@@ -164,11 +270,12 @@ func visit(code: String) -> void:
 			UI.badge(grid, a[2], UI.AMBER, 40)
 		if code != game.pref("id_teman", ""):
 			if reply.get("friend", false):
-				p.button(UI.s("Hapus teman", "Remove friend"), UI.GREY, func(): _act("friend_remove", code))
+				p.button(UI.s("Hapus teman", "Remove friend"), UI.GREY, _confirm.bind(person, UI.s("Hapus dari daftar teman?", "Remove from your friends?"),
+					UI.s("Ya, hapus", "Yes, remove"), func(): _act("friend_remove", code), func(): visit(code)))
 			elif reply.get("pending", false):
 				UI.label(p.body, UI.s("Permintaan sudah dikirim.", "Request already sent."), 13, UI.GOLD)
 			else:
-				p.button(UI.s("Ajak berteman", "Add friend"), UI.GREEN, func(): _act("friend_add", code))
+				p.button(UI.s("Ajak berteman", "Add friend"), UI.GREEN, ask.bind(code))
 		p.button(UI.s("Tutup", "Close"), UI.BLUE)
 		game.show_popup(p))
 

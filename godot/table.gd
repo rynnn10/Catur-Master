@@ -6,6 +6,8 @@ extends Node3D
 const CHARS := ["pria", "wanita", "petani", "petualang", "wanita2"]
 const CHAR_NAMES := [["Eksekutif", "Executive"], ["Santai", "Casual"], ["Petani", "Farmer"], ["Petualang", "Adventurer"], ["Anggun", "Elegant"]]
 const MOVE_TIME := 1.3 # satu langkah tangan: meraih, membawa, kembali
+const TAKE_TIME := 1.1 # menyingkirkan bidak termakan
+const NEAR_BACK := 3.6 # pemain di sisi kamera mundur sejauh ini supaya papan tidak tertutup
 const GRAB := 0.34 # bagian waktu saat bidak mulai terangkat
 const DROP := 0.68 # bidak diletakkan
 const SEAT := 7.2
@@ -13,13 +15,15 @@ const SIZE := 8.2
 const HIP := -2.2 # tinggi pinggang saat duduk
 const HIP_REST := 0.92 # tinggi pinggang model asli (titik asalnya di kaki)
 const FLOOR := -6.6
-const ARM_BONES := ["UpperArm", "LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb"]
 const FINGER_CURL := {"Index": 1.0, "Middle": 0.85, "Ring": 0.6, "Pinky": 0.5, "Thumb": 0.5}
+
+signal touched(what: String) # "take", "taken", "lift", "placed"
 
 var board # board.gd
 var _players: Array = [null, null] # [putih, hitam]
 var _tags: Array = []
 var _backs: Array = [] # sandaran kursi, disembunyikan bila membelakangi kamera
+var _chairs: Array = []
 var _move := [-1, -1]
 var _carrier := -1 # pemain yang sedang membawa bidak
 
@@ -30,12 +34,9 @@ class Player:
 	var model: Node3D
 	var bones: Skeleton3D
 	var arms: Array = [] # [kiri, kanan], tiap lengan kamus indeks tulang
-	var parts: Array = [] # [MeshInstance3D, mesh utuh, mesh lengan saja]
 	var grip := [0.12, 0.12]
-	var t := MOVE_TIME # waktu gerakan tangan
-	var from := -1
-	var to := -1
-	var height := 1.0
+	var t := MOVE_TIME # waktu dalam pekerjaan tangan
+	var jobs: Array = [] # {ghost, from, to, square, height, time}
 	var miss := 0.0 # jarak titik jepit ke bidak saat dipegang (untuk tes)
 
 
@@ -177,19 +178,22 @@ func _furniture() -> void:
 
 
 func _chair(side: float, frame: Material, gold: Material) -> void:
+	var chair := Node3D.new()
+	add_child(chair)
+	_chairs.append(chair)
+	var rest := Node3D.new()
+	chair.add_child(rest)
+	_backs.append(rest)
 	var cushion := _material(Color("9b1c31"), 0.85)
 	var seat := HIP - 0.75
 	var back := (SEAT + 1.55) * side
-	_add(_box(Vector3(4.4, 0.35, 3.2)), frame, Vector3(0, seat - 0.3, (SEAT + 0.2) * side))
-	_add(_box(Vector3(3.9, 0.45, 2.7)), cushion, Vector3(0, seat, (SEAT + 0.2) * side))
+	_add(_box(Vector3(4.4, 0.35, 3.2)), frame, Vector3(0, seat - 0.3, (SEAT + 0.2) * side), Vector3.ZERO, chair)
+	_add(_box(Vector3(3.9, 0.45, 2.7)), cushion, Vector3(0, seat, (SEAT + 0.2) * side), Vector3.ZERO, chair)
 	var front_leg := seat - 0.4 - FLOOR
-	var rest := Node3D.new()
-	add_child(rest)
-	_backs.append(rest)
 	for x in [-1.9, 1.9]:
-		_add(_tube(0.24, 0.15, front_leg), frame, Vector3(x, FLOOR + front_leg / 2, (SEAT - 1.1) * side))
+		_add(_tube(0.24, 0.15, front_leg), frame, Vector3(x, FLOOR + front_leg / 2, (SEAT - 1.1) * side), Vector3.ZERO, chair)
 		var low := seat - FLOOR # kaki belakang sampai dudukan
-		_add(_tube(0.22, 0.18, low), frame, Vector3(x, FLOOR + low / 2, back))
+		_add(_tube(0.22, 0.18, low), frame, Vector3(x, FLOOR + low / 2, back), Vector3.ZERO, chair)
 		_add(_tube(0.22, 0.22, 3.0 - seat), frame, Vector3(x, (3.0 + seat) / 2, back), Vector3.ZERO, rest)
 		_add(_ball(0.34), gold, Vector3(x, 3.2, back), Vector3.ZERO, rest)
 	_add(_tube(0.28, 0.28, 3.8), frame, Vector3(0, 2.6, back), Vector3(0, 0, PI / 2), rest)
@@ -212,50 +216,10 @@ func _player(side: float, type: int) -> Player:
 	add_child(p.model)
 	p.bones = p.model.find_children("*", "Skeleton3D", true, false)[0]
 	for node: MeshInstance3D in p.model.find_children("*", "MeshInstance3D", true, false):
-		if node.skin:
-			node.custom_aabb = AABB(Vector3(-50, -50, -50), Vector3(100, 100, 100)) # pose jauh tidak membuatnya hilang
-			p.parts.append([node, node.mesh, _arms_only(node, p.bones)])
+		node.custom_aabb = AABB(Vector3(-50, -50, -50), Vector3(100, 100, 100)) # pose jauh tidak membuatnya hilang
 	for letter in ["L", "R"]:
 		p.arms.append(_arm_info(p.bones, letter))
 	return p
-
-
-# salinan mesh berisi segitiga lengan dan tangan saja
-static func _arms_only(node: MeshInstance3D, bones: Skeleton3D) -> ArrayMesh:
-	var arm := {}
-	for i in node.skin.get_bind_count():
-		var bone := String(node.skin.get_bind_name(i))
-		if bone == "":
-			bone = bones.get_bone_name(node.skin.get_bind_bone(i))
-		arm[i] = ARM_BONES.any(func(prefix): return bone.begins_with(prefix))
-	var out := ArrayMesh.new()
-	var source: ArrayMesh = node.mesh
-	for s in source.get_surface_count():
-		var data := source.surface_get_arrays(s)
-		var ids: PackedInt32Array = data[Mesh.ARRAY_BONES]
-		var weights: PackedFloat32Array = data[Mesh.ARRAY_WEIGHTS]
-		var count: int = data[Mesh.ARRAY_VERTEX].size()
-		var per := ids.size() / maxi(1, count)
-		var keep := PackedByteArray()
-		for v in count:
-			var share := 0.0
-			for k in per:
-				if arm.get(ids[v * per + k], false):
-					share += weights[v * per + k]
-			keep.append(1 if share > 0.5 else 0)
-		var index: PackedInt32Array = data[Mesh.ARRAY_INDEX]
-		var left := PackedInt32Array()
-		for t in range(0, index.size(), 3):
-			if keep[index[t]] and keep[index[t + 1]] and keep[index[t + 2]]:
-				left.append_array(index.slice(t, t + 3))
-		if left.is_empty():
-			continue
-		data[Mesh.ARRAY_INDEX] = left
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, source.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-		var skin: BaseMaterial3D = source.surface_get_material(s).duplicate()
-		skin.cull_mode = BaseMaterial3D.CULL_DISABLED # ujung potongan di bahu tidak tampak bolong
-		out.surface_set_material(out.get_surface_count() - 1, skin)
-	return out
 
 
 static func _arm_info(bones: Skeleton3D, letter: String) -> Dictionary:
@@ -362,7 +326,12 @@ func carrying() -> bool:
 	return _carrier >= 0
 
 
-# dipanggil papan tiap bingkai: mulai gerakan baru dan jalankan bidak seirama tangan
+# lama sampai bidak mendarat
+static func landing(capture: bool) -> float:
+	return (TAKE_TIME if capture else 0.0) + MOVE_TIME * DROP
+
+
+# dipanggil papan tiap bingkai: mulai pekerjaan baru dan jalankan bidak seirama tangan
 func step(delta: float) -> void:
 	var now := [board.last_from, board.last_to]
 	if now != _move:
@@ -372,15 +341,35 @@ func step(delta: float) -> void:
 			_carrier = 0 if board.pieces[now[1]] > 0 else 1
 			var mover: Player = _players[_carrier]
 			mover.t = 0.0
-			mover.from = now[0]
-			mover.to = now[1]
-			mover.height = board.HEIGHT[absi(board.pieces[now[1]])]
-	for p: Player in _players:
-		p.t = minf(MOVE_TIME, p.t + delta)
-	if _carrier >= 0:
-		var f: float = _players[_carrier].t / MOVE_TIME
-		board.anim_time = smoothstep(GRAB, DROP, f)
-		if f >= DROP:
+			mover.jobs = []
+			if board.anim_taken != 0 and board.ghost_time < 1: # singkirkan dulu yang dimakan
+				mover.jobs.append({"ghost": true, "from": board._center(board.taken_square), "to": board.grave_position(board.dead.size() - 1),
+					"square": -1, "height": board.HEIGHT[absi(board.anim_taken)], "time": TAKE_TIME})
+			mover.jobs.append({"ghost": false, "from": board._center(now[0]), "to": board._center(now[1]),
+				"square": now[1], "height": board.HEIGHT[absi(board.pieces[now[1]])], "time": MOVE_TIME})
+	for i in 2:
+		var p: Player = _players[i]
+		if p.jobs.is_empty():
+			continue
+		var job: Dictionary = p.jobs[0]
+		var before: float = p.t / job.time
+		p.t = minf(job.time, p.t + delta)
+		var f: float = p.t / job.time
+		if i != _carrier:
+			continue
+		var u := smoothstep(GRAB, DROP, f)
+		if job.ghost:
+			board.ghost_time = u
+		else:
+			board.anim_time = u
+		if before < GRAB and f >= GRAB:
+			touched.emit("take" if job.ghost else "lift")
+		if before < DROP and f >= DROP:
+			touched.emit("taken" if job.ghost else "placed")
+		if job.ghost and f >= 1.0:
+			p.jobs.pop_front()
+			p.t = 0.0
+		elif not job.ghost and f >= DROP:
 			_carrier = -1
 
 
@@ -398,13 +387,12 @@ func _process(delta: float) -> void:
 
 func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, camera: Camera3D) -> void:
 	var near: bool = not board.menu and camera != null and camera.global_position.z * p.sign > absf(camera.global_position.x) * 0.6 and camera.global_position.z * p.sign > 4
+	var seat := SEAT + (NEAR_BACK if near else 0.0)
 	_backs[i].visible = not near
-	for part in p.parts:
-		part[0].mesh = part[2] if near else part[1]
-		part[0].visible = part[0].mesh.get_surface_count() > 0
+	_chairs[i].position.z = (seat - SEAT) * p.sign
 	# nama: di meja untuk pemain dekat, melayang di atas kepala untuk yang di seberang
 	var tag: Label3D = _tags[i]
-	tag.position = Vector3(0, -0.5, (SEAT - 1.4) * p.sign) if near else Vector3(0, 5.3, SEAT * p.sign)
+	tag.position = Vector3(-3.1 * p.sign, -0.5, (SEAT - 1.5) * p.sign) if near else Vector3(0, 4.5, SEAT * p.sign)
 	tag.rotation = Vector3(-PI / 2, 0.0 if p.sign > 0 else PI, 0)
 	tag.billboard = BaseMaterial3D.BILLBOARD_DISABLED if near else BaseMaterial3D.BILLBOARD_ENABLED
 
@@ -412,23 +400,27 @@ func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, came
 	var right := front.cross(Vector3.UP) # kanan pemain
 	var bones := p.bones
 	bones.reset_bone_poses()
-	var base := Vector3(0, HIP - HIP_REST * SIZE + sin(seconds * 1.7 + i * 2.1) * 0.03, SEAT * p.sign)
+	var base := Vector3(0, HIP - HIP_REST * SIZE + sin(seconds * 1.7 + i * 2.1) * 0.03, seat * p.sign)
 	p.model.position = base
 	_sit(p, front)
 
-	# garis waktu gerakan: s = 0 di posisi diam, 1 di bidak
-	var f := p.t / MOVE_TIME
-	var s := smoothstep(0.0, GRAB, f) * (1.0 - smoothstep(DROP, 1.0, f))
+	# garis waktu pekerjaan: s = 0 di posisi diam, 1 di bidak
+	var f := 1.0
 	var reaching := -1
 	var tip := Vector3.ZERO # titik yang dijepit jari
-	if f < 1.0 and p.from >= 0:
-		reaching = 1 if board._center(p.from).dot(right) >= 0 else 0
-		var held: Vector3 = board._center(p.from)
-		if f >= DROP:
-			held = board._center(p.to)
-		elif f > GRAB:
-			held = board.piece_position(p.to)
-		tip = held + Vector3(0, p.height * 0.8, 0)
+	var s := 0.0
+	if not p.jobs.is_empty():
+		var job: Dictionary = p.jobs[0]
+		f = p.t / job.time
+		if f < 1.0:
+			s = smoothstep(0.0, GRAB, f) * (1.0 - smoothstep(DROP, 1.0, f))
+			reaching = 1 if (job.from as Vector3).dot(right) >= 0 else 0
+			var held: Vector3 = job.from
+			if f >= DROP:
+				held = job.to
+			elif f > GRAB:
+				held = board.ghost_position() if job.ghost else board.piece_position(job.square)
+			tip = held + Vector3(0, job.height * 0.8, 0)
 
 	var lean := 0.16 + s * 0.5
 	_turn(bones, bones.find_bone("Abdomen"), right, -lean * 0.45)

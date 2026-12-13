@@ -105,6 +105,16 @@ func lan(a: Node, b: Node) -> void:
 	check(await until(func(): return a.over and c.over, 10), "akhir permainan sampai ke penonton")
 	check(c.profile.stat("nonton") == 1 and c.profile.stat("main") == 0 and a.profile.stat("menang_online") == 2, "statistik pencapaian")
 	check(a.online.Lan.resolve("7", ["192.168.43.1"]) == "192.168.43.7" and a.online.Lan.resolve("x", []) == "", "alamat WiFi")
+	# bidak termakan: tangan menyingkirkannya ke samping, baru bidak sendiri jalan
+	a.new_game(a.PVP)
+	play(a, [[52, 36], [11, 27], [36, 27]])
+	a.board.table.step(0.0)
+	check(a.board.dead == [-1] and a.board.table.carrying(), "bidak termakan antre")
+	a.board.table.step(a.board.table.TAKE_TIME)
+	check(a.board.ghost_time == 1.0 and a.board.anim_time == 0.0, "dipindahkan ke samping dulu")
+	a.board.table.step(2.0)
+	check(a.board.anim_time == 1.0 and not a.board.table.carrying(), "lalu bidak sendiri diletakkan")
+	check(a.board.grave_position(0).x > 4.6, "tempatnya di samping papan")
 	c.show_menu()
 
 
