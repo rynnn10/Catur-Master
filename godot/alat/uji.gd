@@ -27,6 +27,7 @@ func open_app(file: String) -> Node:
 	app.config_path = file
 	DirAccess.remove_absolute(file)
 	add_child(app)
+	app.online.fair = false # warna tidak diundi: urutan langkah tes pasti
 	app.dismiss()
 	return app
 
@@ -67,6 +68,25 @@ func lan(a: Node, b: Node) -> void:
 	check(b.moves.size() == 3, "server yang tertinggal tidak memundurkan")
 	play(a, [[62, 45]])
 	check(await until(func(): return a.moves == b.moves, 10), "langkah ketiga sampai")
+	# bidak dibawa tangan: diam dulu, lalu diletakkan
+	a.board.table.step(0.0)
+	var players: Array = a.board.table.players()
+	check(players[0].type != players[1].type, "karakter kedua pemain berbeda")
+	a.board.anim_time = 0.0
+	a.board.table._move = [-1, -1]
+	a.board.table.step(0.1)
+	check(a.board.table.carrying() and a.board.anim_time == 0.0, "bidak menunggu tangan")
+	for player in players:
+		player.t = a.board.table.MOVE_TIME
+	a.board.anim_time = 0.0
+	a.board.table._move = [-1, -1]
+	a.board.table.step(a.board.table.MOVE_TIME * 0.5) # tengah perjalanan
+	for i in 4:
+		a.board.table._process(0.1)
+	var mover: int = 0 if a.board.pieces[a.board.last_to] > 0 else 1
+	check(players[mover].miss < 0.45, "jari menjepit bidak yang dibawa, selisih %.2f" % players[mover].miss)
+	a.board.table.step(2.0)
+	check(not a.board.table.carrying() and a.board.anim_time == 1.0, "bidak diletakkan")
 	# lengan pemain meja: pergelangan sampai ke tujuan yang terjangkau
 	var table: Node3D = a.board.table
 	var bones: Skeleton3D = table._players[1].bones

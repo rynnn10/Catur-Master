@@ -59,6 +59,21 @@ func _show(reply: Dictionary) -> void:
 		DisplayServer.clipboard_set(mine)
 		game.hint(UI.s("ID disalin. Kirim ke temanmu.", "ID copied. Send it to a friend.")))
 
+	var friends: Array = reply.get("friends", [])
+	UI.label(p.body, UI.s("Temanmu: %d orang", "Your friends: %d") % friends.size(), 18, UI.GOLD, true)
+	for person in reply.get("requests", []):
+		var box := _person(p.body, person, UI.s("Ingin berteman", "Wants to be friends"), UI.PINK)
+		var code := str(person.get("c", ""))
+		_button(box, UI.s("Terima", "Accept"), UI.GREEN, func(): _act("friend_accept", code))
+		_button(box, UI.s("Tolak", "Decline"), UI.GREY, func(): _act("friend_remove", code))
+
+	if friends.is_empty():
+		UI.label(p.body, UI.s("Belum ada teman. Bagikan ID kamu.", "No friends yet. Share your ID."), 14, UI.TEXT)
+	for person in friends:
+		var box := _person(p.body, person, "%d %s  •  %d %s" % [int(person.get("s", 0)), UI.s("poin", "pts"), int(person.get("w", 0)), UI.s("menang", "wins")], UI.SKY)
+		var code := str(person.get("c", ""))
+		_button(box, UI.s("Hapus teman", "Remove"), UI.GREY, func(): _act("friend_remove", code))
+
 	var add := UI.section(p.body, "handshake", UI.s("Tambah teman", "Add a friend"), UI.GREEN)
 	var field: LineEdit = game.online._field(UI.s("ID teman (8 huruf/angka)", "Friend ID (8 characters)"), "", 8)
 	add.add_child(field)
@@ -69,20 +84,6 @@ func _show(reply: Dictionary) -> void:
 		else:
 			_act("friend_add", code))
 
-	for person in reply.get("requests", []):
-		var box := _person(p.body, person, UI.s("Ingin berteman", "Wants to be friends"), UI.PINK)
-		var code := str(person.get("c", ""))
-		_button(box, UI.s("Terima", "Accept"), UI.GREEN, func(): _act("friend_accept", code))
-		_button(box, UI.s("Tolak", "Decline"), UI.GREY, func(): _act("friend_remove", code))
-
-	var friends: Array = reply.get("friends", [])
-	if friends.is_empty():
-		UI.label(p.body, UI.s("Belum ada teman. Bagikan ID kamu.", "No friends yet. Share your ID."), 14, UI.TEXT)
-	for person in friends:
-		var box := _person(p.body, person, "%d %s  •  %d %s" % [int(person.get("s", 0)), UI.s("poin", "pts"), int(person.get("w", 0)), UI.s("menang", "wins")], UI.SKY)
-		var code := str(person.get("c", ""))
-		_button(box, UI.s("Hapus teman", "Remove"), UI.GREY, func(): _act("friend_remove", code))
-
 	var backup := UI.section(p.body, "box", UI.s("Pindah HP", "New phone"), UI.PURPLE,
 		UI.s("Kode cadangan mengembalikan profil, skor, dan teman. Jangan dibagikan ke orang lain.", "The backup code restores your profile, score and friends. Keep it private."))
 	_button(backup, UI.s("Salin kode cadangan", "Copy backup code"), UI.PURPLE, func():
@@ -91,7 +92,7 @@ func _show(reply: Dictionary) -> void:
 	var old: LineEdit = game.online._field(UI.s("Tempel kode cadangan lama", "Paste an old backup code"), "", 36)
 	backup.add_child(old)
 	_button(backup, UI.s("Pulihkan", "Restore"), UI.GREY, func(): restore(old.text.strip_edges()))
-	p.button(UI.s("Kembali", "Back"), UI.GREY, game.profile.open)
+	p.button(UI.s("Kembali", "Back"), UI.GREY)
 	game.show_popup(p)
 
 

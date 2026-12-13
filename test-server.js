@@ -89,6 +89,19 @@ assert.deepStrictEqual([card.n, card.a, card.k], ["Dina", 3, "Sleman"]);
 assert.ok(!JSON.stringify(card).includes(D), "id rahasia tidak boleh bocor");
 assert.deepStrictEqual(call({ action: "profile_get", id: D }).profile.st, '{"menang":2}');
 assert.strictEqual(call({ action: "profile_get", id: "f".repeat(20) }).profile, null);
+// karakter tidak boleh sama, warna diundi bila diminta
+const seats = new Set();
+for (let i = 0; i < 40; i++) {
+  const code = call({ action: "create", id: C, name: "Cici", char: "2" }).room;
+  const joined = call({ action: "join", id: D, name: "Dina", char: "2", spin: "1", room: code });
+  assert.deepStrictEqual([joined.wk, joined.bk].sort(), [2, 3]);
+  const creator = call({ action: "state", id: C, room: code });
+  assert.notStrictEqual(creator.color, joined.color);
+  assert.strictEqual(creator.color === "w" ? creator.wk : creator.bk, 2, "karakter ikut pemiliknya");
+  seats.add(joined.color);
+}
+assert.strictEqual(seats.size, 2, "warna benar-benar diundi");
+
 // foto, kunjungan profil, ID lawan, dan pesan di room
 call({ action: "profile_save", id: D, name: "Dina", avatar: "-1", foto: "QUJD" });
 const visit = call({ action: "view", id: E, name: "Eko", friend: dina.code });

@@ -340,3 +340,48 @@ class Radar extends Control:
 			var at := c + Vector2(cos(a), sin(a)) * r * (0.45 + 0.4 * (i % 2))
 			draw_circle(at, 9 + 2 * sin(t * 5), Color("22e06b"), true, -1.0, true)
 			draw_circle(at, 13, Color.WHITE, false, 1.5, true)
+
+
+# Roda undian warna: 8 juring putih-hitam, jarum di atas.
+class Wheel extends Control:
+	var angle := 0.0:
+		set(value):
+			var step := int(floorf(value / (TAU / 8)))
+			if step != _step:
+				_step = step
+				if tick.is_valid():
+					tick.call()
+			angle = value
+			queue_redraw()
+	var tick := Callable()
+	var _step := 0
+
+	func _init() -> void:
+		custom_minimum_size.y = 210
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# berhenti dengan juring warna yang diminta di bawah jarum
+	func spin(white: bool, done: Callable) -> void:
+		var index := (randi() % 4) * 2 + (0 if white else 1)
+		var rest := -(index + 0.5) * TAU / 8 + randf_range(-0.3, 0.3)
+		var goal := rest + TAU * (6 + ceilf((angle - rest) / TAU))
+		var tween := create_tween()
+		tween.tween_property(self, "angle", goal, 3.2).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(done)
+
+	func _draw() -> void:
+		var c := size / 2
+		var r := minf(size.x, size.y) * 0.46
+		draw_circle(c, r + 9, UI.GOLD, true, -1.0, true)
+		for i in 8:
+			var from := -PI / 2 + angle + i * TAU / 8
+			var points := PackedVector2Array([c])
+			for k in 9:
+				points.append(c + Vector2.from_angle(from + k * TAU / 64) * r)
+			var white := i % 2 == 0
+			draw_colored_polygon(points, Color("f4ead0") if white else Color("2b2350"))
+			var mid := c + Vector2.from_angle(from + TAU / 16) * r * 0.66
+			Widgets.coin(self, 6, white, mid, r * 0.15)
+		draw_circle(c, r * 0.2, UI.GOLD, true, -1.0, true)
+		draw_circle(c, r * 0.11, Color("6b3f22"), true, -1.0, true)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-13, -r - 17), c + Vector2(13, -r - 17), c + Vector2(0, -r + 14)]), Color("e11d48"))

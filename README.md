@@ -12,7 +12,11 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 - **Mabar satu WiFi** atau hotspot, tanpa internet (tanpa skor); room yang terbuka ditemukan otomatis.
 - **Berteman** memakai ID 8 karakter, dengan permintaan yang harus diterima; profil teman dan pemain di papan skor bisa dikunjungi.
 - **Pesan dan emot** ke lawan, tampil di meja pertandingan.
-- **Suasana meja**: dua pemain 3D duduk berhadapan, meraih dan memindahkan bidak dengan tangan berjari.
+- **Suasana meja**: dua pemain 3D duduk di kursi, meraih, mengangkat, dan meletakkan bidak dengan tangan berjari.
+- **5 karakter** yang dipilih sebelum bertanding, kedua pemain selalu berbeda.
+- **4 tempat main**: angkasa, ruang tamu, aula turnamen, taman.
+- **Undian warna** dengan roda putar sebelum permainan, termasuk mabar.
+- **Halaman utama** bisa digeser dan dicubit untuk memutar dan memperbesar meja.
 - **Menonton** mabar orang lain saat room sudah penuh.
 - **Profil**: nama, 18 avatar atau foto sendiri, daerah (negara, provinsi, kabupaten/kota, atau lokasi saat ini), 12 pencapaian.
 - 8 tema papan, 5 lagu latar, efek suara, getar, 3 sudut kamera, urungkan langkah.
@@ -54,7 +58,10 @@ Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/downl
 | `godot/lan.gd` | Server kecil di HP pembuat room untuk mabar satu WiFi (port 8642), protokolnya sama dengan server internet. |
 | `godot/profile.gd` | Profil, foto, daerah, dan pencapaian. |
 | `godot/friends.gd` | ID pemain, daftar teman, kunjungan profil, salinan profil di server, kode cadangan. |
-| `godot/table.gd` | Meja dan dua pemain 3D, gerak lengan dan jari. |
+| `godot/table.gd` | Meja, kursi, dan dua pemain 3D, gerak lengan dan jari. |
+| `godot/scenery.gd` | Tempat main. |
+| `godot/setup.gd` | Pilih karakter dan tempat, undian warna. |
+| `godot/sfx/` | Suara kayu dan lonceng dari [Kenney](https://kenney.nl), lisensi CC0. |
 | `godot/models/` | Model orang karya [Quaternius](https://quaternius.com), lisensi CC0. |
 | `godot/fire.gd` | Sambungan Firebase untuk mengantar langkah dan pesan lebih cepat, lihat `server/FIREBASE.md`. |
 | `godot/update.gd` | Memeriksa rilis GitHub, mengunduh APK, membuka pemasang Android, membagikan aplikasi. |

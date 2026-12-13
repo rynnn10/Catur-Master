@@ -95,18 +95,28 @@ func handle(q: Dictionary) -> Dictionary:
 		nick = "Pemain"
 	var action := str(q.get("action", ""))
 	if action == "create":
-		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chat": [], "seen": {}, "moves": [], "result": null, "winner": null}
+		room = {"status": "waiting", "ids": {"w": id}, "names": {"w": nick}, "codes": {"w": str(q.get("code", "")).left(8)}, "chars": {"w": _char(q)}, "spin": false, "chat": [], "seen": {}, "moves": [], "result": null, "winner": null}
 		return _view("w")
 	if room.is_empty():
 		return _fail("room")
 	if action == "watch":
 		return _view("s")
-	if action == "join" and room.ids.get("b") != id:
+	if action == "join" and room.ids.get("b") != id and not (room.status != "waiting" and room.ids.w == id):
 		if room.status != "waiting" or room.ids.w == id:
 			return _fail("full")
 		room.ids.b = id
 		room.names.b = nick
 		room.codes.b = str(q.get("code", "")).left(8)
+		room.chars.b = _char(q)
+		if room.chars.b == room.chars.w: # dua pemain tidak boleh sama
+			room.chars.b = (room.chars.w + 1) % 5
+		if str(q.get("spin", "")) == "1": # undi siapa yang putih
+			room.spin = true
+			if randi() % 2 == 0:
+				for key in ["ids", "names", "codes", "chars"]:
+					var swap = room[key].w
+					room[key].w = room[key].b
+					room[key].b = swap
 		room.status = "playing"
 		room.seen = {"w": Time.get_ticks_msec(), "b": Time.get_ticks_msec()}
 	var me := "w" if room.ids.w == id else "b" if room.ids.get("b") == id else ""
@@ -137,9 +147,13 @@ func handle(q: Dictionary) -> Dictionary:
 	return _view(me)
 
 
+static func _char(q: Dictionary) -> int:
+	return clampi(int(str(q.get("char", "0"))), 0, 4)
+
+
 func _view(me: String) -> Dictionary:
 	return {"ok": true, "room": "LAN", "color": me, "status": room.status, "moves": room.moves,
-		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner, "chat": room.chat, "wc": room.codes.w, "bc": room.codes.get("b")}
+		"white": room.names.w, "black": room.names.get("b"), "result": room.result, "winner": room.winner, "chat": room.chat, "wc": room.codes.w, "bc": room.codes.get("b"), "wk": room.chars.w, "bk": room.chars.get("b"), "spin": room.spin}
 
 
 func _play(me: String, n: int, m: int) -> String:

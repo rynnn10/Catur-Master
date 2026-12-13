@@ -20,6 +20,8 @@ var _sending := false
 var _paused := false
 var opponent_id := "" # ID teman lawan, untuk mengunjungi profilnya
 var _color := "w"
+var chars := [0, 1] # karakter putih dan hitam
+var fair := true # minta server mengundi warna
 var _seen := {} # pesan yang sudah tampil
 var _fire_in: Fire
 var _fire_out: Fire
@@ -54,7 +56,7 @@ static func explain(code: String) -> String:
 
 
 func _call(action: String, extra: String, done: Callable, failed: Callable) -> void:
-	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), extra],
+	_queue.append({"url": "%s?action=%s&id=%s&name=%s&code=%s&char=%d&spin=%d%s" % [_base, action, game.player_id(), str(game.pref("nama", "")).uri_encode(), str(game.pref("id_teman", "")), game.setup.mine(), int(fair), extra],
 		"ticket": _session, "done": done, "failed": failed})
 	_next()
 
@@ -161,6 +163,7 @@ func lobby() -> void:
 		.message(UI.s("Lewat internet, atau satu WiFi tanpa internet.", "Over the internet, or the same WiFi without it."))
 		.button(UI.s("Buat room", "Create a room"), UI.GREEN, create_popup)
 		.button(UI.s("Gabung room", "Join a room"), UI.PURPLE, join_popup)
+		.button(UI.s("Karakter & tempat", "Character & venue"), UI.PINK, look_popup)
 		.button(UI.s("Batal", "Cancel"), UI.GREY))
 
 
@@ -177,6 +180,18 @@ func create_popup() -> void:
 		if _ready_server():
 			_enter(server, "create", ""))
 	popup.button(UI.s("Satu WiFi", "Same WiFi"), UI.SKY, host_lan)
+	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
+	game.show_popup(popup)
+
+
+func look_popup(instant := false) -> void:
+	var popup := GamePopup.new(UI.s("Karakter & Tempat", "Character & Venue"), "users", UI.PINK)
+	popup.instant = instant
+	game.setup.characters(popup.body, UI.s("Karaktermu", "Your character"), game.setup.mine(), -1, UI.SKY, func(i):
+		game.set_pref("karakter", i)
+		look_popup(true))
+	UI.label(popup.body, UI.s("Bila lawan memilih karakter yang sama, ia diberi karakter lain.", "If your rival picks the same character, they get another one."), 13, UI.TEXT)
+	game.setup.scenery(popup.body, Callable())
 	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
 	game.show_popup(popup)
 
@@ -288,6 +303,8 @@ func _apply(reply: Dictionary) -> void:
 				if _started:
 					game.show_chat(str(c.get("c")) == "w", int(c.get("e", -1)), str(c.get("t", "")))
 	var me := -1 if reply.get("color") == "b" else 1 # penonton melihat dari sisi putih
+	var white_char := int(reply.get("wk", 0))
+	chars = [white_char, int(reply.get("bk", (white_char + 1) % 5))]
 	if not _started:
 		_started = true
 		_waiting = null
@@ -295,6 +312,8 @@ func _apply(reply: Dictionary) -> void:
 			game.open_watch(str(reply.get("white", "")), str(reply.get("black", "")))
 		else:
 			game.open_online(me, str(reply.get("black" if me == 1 else "white", "")))
+			if reply.get("spin", false) and reply.get("moves", []).is_empty():
+				game.setup.spin(me == 1, UI.s("Kamu", "You"), Callable())
 	var moves: Array = []
 	for m in reply.get("moves", []):
 		moves.append(int(m))

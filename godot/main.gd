@@ -11,6 +11,8 @@ const Online := preload("res://online.gd")
 const Update := preload("res://update.gd")
 const Profile := preload("res://profile.gd")
 const Friends := preload("res://friends.gd")
+const Setup := preload("res://setup.gd")
+const Table := preload("res://table.gd")
 const PAGE := Update.PAGE
 
 var config := ConfigFile.new()
@@ -20,6 +22,7 @@ var online: Node
 var updater: Node
 var profile: Node
 var friends: Node
+var setup: Node
 var board: Node3D
 var layer := CanvasLayer.new()
 var root: Control
@@ -93,6 +96,9 @@ func _ready() -> void:
 	add_child(profile)
 	friends = Friends.new()
 	friends.game = self
+	setup = Setup.new()
+	setup.game = self
+	add_child(setup)
 	add_child(friends)
 	_build_ui()
 	show_menu()
@@ -279,7 +285,7 @@ func _build_menu() -> Control:
 	_gap(l, 10)
 	var cards := UI.row(l, 8)
 	_card(cards, "robot", UI.s("Komputer", "Computer"), UI.s("6 tingkat", "6 levels"), UI.PINK, choose_level)
-	_card(cards, "users", UI.s("2 Pemain", "2 Players"), UI.s("Satu HP", "Same phone"), UI.BLUE, func(): new_game(PVP))
+	_card(cards, "users", UI.s("2 Pemain", "2 Players"), UI.s("Satu HP", "Same phone"), UI.BLUE, func(): setup.open(PVP))
 	_card(cards, "trophy", UI.s("Skor", "Scores"), UI.s("Para juara", "Champions"), UI.AMBER, func(): online.leaderboard())
 	_gap(l, 12)
 
@@ -413,6 +419,9 @@ func show_menu(animate := true) -> void:
 	playing = false
 	board.menu = true
 	board.table.set_names("", "")
+	board.set_scenery(pref("suasana", 0))
+	sound.ambience(0)
+	board.table.set_players(setup.mine(), setup.rival())
 	board.pieces = Chess.start().board
 	board.selected = -1
 	board.targets = []
@@ -455,24 +464,16 @@ func choose_level() -> void:
 	var colors := [UI.TEAL, UI.GREEN, UI.SKY, UI.ORANGE, UI.RED, UI.PURPLE]
 	var icons := ["sparkle", "star", "flag", "swords", "trophy", "crown"]
 	var p := GamePopup.new(UI.s("Lawan Komputer", "Versus Computer"), "robot", UI.PINK)
-	var side: Array = [null]
-	side[0] = UI.button(p.body, _side_label(), UI.GREY, func():
-		_set_side(-player)
-		side[0].text = _side_label())
 	var tile_count := tiles.size()
 	for i in Chess.LEVELS:
 		_tile(p.body, icons[i], level_name(i), notes[i], colors[i], func():
 			level = i
 			set_pref("tingkat", i)
 			p.close()
-			new_game(CPU))
+			setup.open(CPU))
 	tiles.resize(tile_count) # ubin popup tidak ikut animasi menu
 	p.button(UI.s("Batal", "Cancel"), UI.GREY)
 	show_popup(p)
-
-
-func _side_label() -> String:
-	return UI.s("Kamu main: ", "You play: ") + color_name(player)
 
 
 func _set_side(color: int) -> void:
@@ -539,6 +540,7 @@ func show_themes() -> void:
 		swatch.mouse_filter = Control.MOUSE_FILTER_PASS
 		swatches.append(swatch)
 		grid.add_child(swatch)
+	setup.scenery(p.body, func(): _ambience())
 	p.button(UI.s("Pakai tema ini", "Use this theme"), UI.GREEN)
 	show_popup(p)
 
@@ -678,8 +680,8 @@ func show_guide() -> void:
 	var p := GamePopup.new(UI.s("Cara Bermain", "How to Play"), "book", UI.TEAL)
 	UI.section(p.body, "target", UI.s("Tujuan", "Goal"), UI.ORANGE, UI.s("Putih jalan dulu. Menang dengan SKAKMAT: raja lawan diserang dan tidak bisa lolos.",
 		"White moves first. Win by CHECKMATE: the enemy king is attacked and cannot escape."))
-	UI.section(p.body, "touch", UI.s("Kontrol", "Controls"), UI.SKY, UI.s("• Ketuk bidakmu, lalu titik hijau untuk jalan\n• Cincin merah berarti bisa dimakan\n• Geser untuk memutar papan\n• Cubit untuk memperbesar",
-		"• Tap your piece, then a green dot to move\n• A red ring means you can capture\n• Drag to rotate the board\n• Pinch to zoom"))
+	UI.section(p.body, "touch", UI.s("Kontrol", "Controls"), UI.SKY, UI.s("• Ketuk bidakmu, lalu titik hijau untuk jalan\n• Cincin merah berarti bisa dimakan\n• Geser untuk memutar papan, juga di halaman utama\n• Cubit untuk memperbesar\n• Tema: ganti tempat main",
+		"• Tap your piece, then a green dot to move\n• A red ring means you can capture\n• Drag to rotate the board, on the home screen too\n• Pinch to zoom\n• Themes: change the venue"))
 	var army := UI.section(p.body, "swords", UI.s("Pasukanmu", "Your army"), UI.GREEN)
 	_piece_row(army, 6, UI.s("Raja", "King"), UI.s("1 kotak ke segala arah", "1 square any direction"))
 	_piece_row(army, 5, UI.s("Menteri  •  9 poin", "Queen  •  9 pts"), UI.s("Lurus dan diagonal sejauh apa pun", "Straight and diagonal, any distance"))
@@ -759,6 +761,9 @@ func open_game() -> void:
 	camera_step = 0
 	board.menu = false
 	board.reset_camera(online_color < 0 if mode == ONLINE else player < 0)
+	board.set_scenery(pref("suasana", 0))
+	_seat()
+	_ambience()
 	undo_button.visible = mode != ONLINE
 	chat_button.visible = mode == ONLINE and not watching
 	_name_table()
@@ -798,12 +803,30 @@ func open_watch(white: String, black: String) -> void:
 	hint(UI.s("Menonton: ", "Watching: ") + opponent)
 
 
+# karakter tiap kursi menurut mode dan warna
+func _seat() -> void:
+	if mode == ONLINE:
+		board.table.set_players(online.chars[0], online.chars[1])
+	elif player > 0:
+		board.table.set_players(setup.mine(), setup.rival())
+	else:
+		board.table.set_players(setup.rival(), setup.mine())
+
+
+func _ambience() -> void:
+	sound.ambience(pref("suasana", 0) if playing else 0)
+
+
 func _name_table() -> void:
 	var mine: String = pref("nama", "")
 	if mine == "":
 		mine = UI.s("Kamu", "You")
 	var names := [color_name(1), color_name(-1)]
-	if mode == CPU:
+	if mode == PVP:
+		names = [UI.s("Pemain 1", "Player 1"), UI.s("Pemain 2", "Player 2")]
+		if player < 0:
+			names.reverse()
+	elif mode == CPU:
 		names = [mine, UI.s("Komputer ", "Computer ") + level_name(level)]
 		if player < 0:
 			names.reverse()
@@ -1086,12 +1109,18 @@ func apply_move(m: int) -> void:
 	save_game()
 	refresh(moves.size() - 1)
 
-	sound.fx("promote" if Chess.promo_of(m) != 0 else "capture" if taken >= 0 else "castle" if castled else "move")
-	if taken >= 0:
-		board.celebrate(taken, 36)
-		buzz(90)
-	elif mine:
-		buzz(35)
+	var ticket := generation
+	get_tree().create_timer(Table.MOVE_TIME * Table.DROP).timeout.connect(func():
+		if ticket != generation:
+			return
+		sound.fx("promote" if Chess.promo_of(m) != 0 else "capture" if taken >= 0 else "move")
+		if castled:
+			get_tree().create_timer(0.15).timeout.connect(sound.fx.bind("move"))
+		if taken >= 0:
+			board.celebrate(taken, 36)
+			buzz(90)
+		elif mine:
+			buzz(35))
 	if over:
 		end_game(result)
 	else:
@@ -1170,7 +1199,7 @@ func think() -> void:
 	if over or mode != CPU or not waiting_turn():
 		return
 	var ticket := generation
-	await get_tree().create_timer(0.6).timeout
+	await get_tree().create_timer(Table.MOVE_TIME).timeout # tunggu tanganmu selesai
 	if ticket != generation:
 		return
 	var thread := Thread.new()
@@ -1244,8 +1273,10 @@ func _notification(what: int) -> void:
 		online.pause(true)
 		sound.music(false)
 		sound.silence_clips()
+		sound.ambience(0)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		online.pause(false)
+		_ambience()
 		if not playing or not over:
 			sound.music(true)
 		updater.check() # begitu aplikasi dibuka, tawarkan versi baru

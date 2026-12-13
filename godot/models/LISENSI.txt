@@ -1,2 +1,5 @@
-pria.glb   : Business Man, Quaternius, CC0 1.0, https://poly.pizza/m/JFrLIKqvCH
-wanita.glb : Animated Woman, Quaternius, CC0 1.0, https://poly.pizza/m/qJ2gsTUBHL
+pria.glb      : Business Man, Quaternius, CC0 1.0, https://poly.pizza/m/JFrLIKqvCH
+wanita.glb    : Animated Woman, Quaternius, CC0 1.0, https://poly.pizza/m/qJ2gsTUBHL
+petani.glb    : Farmer, Quaternius, CC0 1.0, https://poly.pizza/m/7pn3R6hPvE
+petualang.glb : Adventurer, Quaternius, CC0 1.0, https://poly.pizza/m/5EGWBMpuXq
+wanita2.glb   : Animated Woman, Quaternius, CC0 1.0, https://poly.pizza/m/nIItLV9nxS

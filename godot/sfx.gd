@@ -5,6 +5,9 @@ const RATE := 22050
 const MUSIC_BOOST := 4.0 # dB
 
 var _effects := {}
+var _wood := {} # nama -> pilihan rekaman kayu (sfx/, Kenney CC0)
+var _ambient := AudioStreamPlayer.new()
+var _ambience := {}
 var _fx_player := AudioStreamPlayer.new()
 var _clip := AudioStreamPlayer.new()
 var _music := AudioStreamPlayer.new()
@@ -21,22 +24,25 @@ func _ready() -> void:
 	add_child(_fx_player)
 	add_child(_clip)
 	add_child(_music)
+	add_child(_ambient)
 	_fx_player.play()
+	var wood := func(files: Array) -> Array:
+		return files.map(func(f): return load("res://sfx/impact_%s.ogg" % f))
+	_wood = {"select": wood.call(["wood_light_000", "wood_light_002"]),
+		"move": wood.call(["wood_medium_000", "wood_medium_001", "wood_medium_003"]),
+		"capture": wood.call(["wood_heavy_001", "wood_heavy_003"]),
+		"start": wood.call(["bell_heavy_002"])}
 	var b := _buffer(1.5)
 	_tone(b, 660, 0, .06, 2, .15, 990)
 	_add("click", b, .08)
-	_tone(b, 520, 0, .09, 0, .25, 780)
-	_add("select", b, .1)
+	_noise(b, 0, .02, .9, .5)
+	_tone(b, 1200, 0, .025, 2, .2, 900)
+	_add("tick", b, .03)
 	_tone(b, 150, 0, .16, 1, .1, 110)
 	_add("invalid", b, .17)
 	_knock(b, 0)
-	_add("move", b, .12)
-	_knock(b, 0)
 	_knock(b, .15)
 	_add("castle", b, .28)
-	_noise(b, 0, .28, .6, .75)
-	_tone(b, 320, 0, .3, 3, .22, 45)
-	_add("capture", b, .31)
 	_notes(b, .1, 1, .12, [880, 620, 880, 620])
 	_add("check", b, .55)
 	_notes(b, .08, 2, .28, [523, 659, 784, 1047, 1319])
@@ -174,8 +180,53 @@ static func _db(level: float) -> float:
 
 
 func fx(name: String) -> void:
-	if _effect_level > 0 and _effects.has(name) and _fx_player.playing:
-		_fx_player.get_stream_playback().play_stream(_effects[name], 0, _db(_effect_level))
+	if _effect_level <= 0 or not _fx_player.playing:
+		return
+	var stream: AudioStream = _wood[name].pick_random() if _wood.has(name) else _effects.get(name)
+	if stream:
+		_fx_player.get_stream_playback().play_stream(stream, 0, _db(_effect_level), randf_range(0.95, 1.05) if _wood.has(name) else 1.0)
+
+
+# suara latar tempat main: 0 sunyi, 1 jam dinding, 2 gumam penonton, 3 kicau burung
+func ambience(index: int) -> void:
+	if index <= 0 or _effect_level <= 0:
+		_ambient.stop()
+		return
+	if not _ambience.has(index):
+		_ambience[index] = _ambient_loop(index)
+	if _ambient.stream != _ambience[index]:
+		_ambient.stream = _ambience[index]
+		_ambient.stop()
+	_ambient.volume_db = _db(_effect_level * 0.55)
+	if not _ambient.playing:
+		_ambient.play()
+
+
+static func _ambient_loop(index: int) -> AudioStreamWAV:
+	var b := _buffer(8.0)
+	var random := RandomNumberGenerator.new()
+	random.seed = index
+	if index == 1:
+		for i in 8:
+			_noise(b, i, .025, .9, .25)
+			_tone(b, 2100 if i % 2 == 0 else 1600, i, .03, 0, .08, 1400)
+	elif index == 2:
+		var low := 0.0
+		for i in b.size(): # derau rendah yang bergelombang
+			low += 0.04 * (random.randf() * 2 - 1 - low)
+			b[i] = low * (0.55 + 0.25 * sin(TAU * i / b.size() * 5))
+		for i in 6:
+			_knock(b, 0.6 + i * 1.2 + random.randf() * 0.4)
+	else:
+		for i in 11:
+			var at := i * 0.7 + random.randf() * 0.3
+			var pitch := random.randf_range(2200, 3400)
+			for k in 3:
+				_tone(b, pitch, at + k * 0.09, .08, 0, .07, pitch * random.randf_range(1.15, 1.45))
+	var s := _wav(b, b.size(), 30000)
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_end = b.size() - 1
+	return s
 
 
 func clip(name: String) -> void:
@@ -223,5 +274,7 @@ func levels(music_percent: int, effect_percent: int) -> void:
 	_music_level = music_percent / 100.0
 	_effect_level = effect_percent / 100.0
 	_music.volume_db = _db(_music_level) + MUSIC_BOOST
+	_ambient.volume_db = _db(_effect_level * 0.55)
 	if _effect_level <= 0:
 		silence_clips()
+		_ambient.stop()

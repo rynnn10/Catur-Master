@@ -1,49 +1,120 @@
 extends Node3D
-# Suasana meja: meja kayu dan dua pemain yang duduk berhadapan (model di models/, lihat LISENSI.txt).
-# Tulang diputar di sendinya, jadi lengan tidak pernah memanjang: untuk petak jauh badan ikut maju.
+# Suasana meja: meja, kursi, dan dua pemain yang duduk berhadapan (model di models/, lihat LISENSI.txt).
+# Bidak yang baru jalan ikut tangan: diraih, diangkat, diletakkan. Lengan tidak pernah memanjang.
 # Pemain di sisi kamera hanya ditampilkan lengannya supaya papan tidak tertutup.
 
-const REACH := 1.6 # lama satu gerakan tangan, detik
+const CHARS := ["pria", "wanita", "petani", "petualang", "wanita2"]
+const CHAR_NAMES := [["Eksekutif", "Executive"], ["Santai", "Casual"], ["Petani", "Farmer"], ["Petualang", "Adventurer"], ["Anggun", "Elegant"]]
+const MOVE_TIME := 1.3 # satu langkah tangan: meraih, membawa, kembali
+const GRAB := 0.34 # bagian waktu saat bidak mulai terangkat
+const DROP := 0.68 # bidak diletakkan
 const SEAT := 7.2
-const SIZE := 8.2 # tinggi model asli kira-kira 1,8 satuan
+const SIZE := 8.2
 const HIP := -2.2 # tinggi pinggang saat duduk
 const HIP_REST := 0.92 # tinggi pinggang model asli (titik asalnya di kaki)
-const ARM_BONES := ["LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb"]
+const FLOOR := -6.6
+const ARM_BONES := ["UpperArm", "LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb"]
+const FINGER_CURL := {"Index": 1.0, "Middle": 0.85, "Ring": 0.6, "Pinky": 0.5, "Thumb": 0.5}
 
 var board # board.gd
-var _players: Array = [] # [putih, hitam]
+var _players: Array = [null, null] # [putih, hitam]
+var _tags: Array = []
+var _backs: Array = [] # sandaran kursi, disembunyikan bila membelakangi kamera
 var _move := [-1, -1]
-var _reach := REACH
+var _carrier := -1 # pemain yang sedang membawa bidak
 
 
 class Player:
 	var sign := 1.0 # +1 duduk di sisi +z (putih)
+	var type := 0
 	var model: Node3D
 	var bones: Skeleton3D
 	var arms: Array = [] # [kiri, kanan], tiap lengan kamus indeks tulang
 	var parts: Array = [] # [MeshInstance3D, mesh utuh, mesh lengan saja]
-	var grip := [0.15, 0.15]
-	var lean := 0.0
-	var tag := Label3D.new()
+	var grip := [0.12, 0.12]
+	var t := MOVE_TIME # waktu gerakan tangan
+	var from := -1
+	var to := -1
+	var height := 1.0
+	var miss := 0.0 # jarak titik jepit ke bidak saat dipegang (untuk tes)
 
 
 func _ready() -> void:
-	var wood := _material(Color("6b3f22"), 0.6)
-	_mesh(_box(Vector3(14.5, 0.35, 12.4)), wood, Vector3(0, -0.8, 0))
-	_mesh(_box(Vector3(15.0, 0.18, 12.9)), _material(Color("4a2a17"), 0.5), Vector3(0, -1.03, 0))
-	for x in [-6.6, 6.6]:
-		for z in [-5.6, 5.6]:
-			_mesh(_box(Vector3(.6, 6, .6)), wood, Vector3(x, -4, z))
-	for side in [1.0, -1.0]:
-		_mesh(_box(Vector3(4.6, 6.0, .45)), _material(Color("3b2113"), 0.6), Vector3(0, -1.2, (SEAT + 1.3) * side)) # sandaran kursi
-	_players = [_player(1.0, preload("res://models/pria.glb")), _player(-1.0, preload("res://models/wanita.glb"))]
+	_furniture()
+	for i in 2:
+		var tag := Label3D.new()
+		tag.font_size = 72
+		tag.pixel_size = 0.008
+		tag.outline_size = 20
+		tag.modulate = Color("ffd67a")
+		add_child(tag)
+		_tags.append(tag)
+	set_players(0, 1)
 
 
-static func _material(color: Color, roughness: float) -> StandardMaterial3D:
+# karakter tiap kursi; model hanya dimuat ulang bila berubah
+func set_players(white: int, black: int) -> void:
+	for i in 2:
+		var type := clampi(white if i == 0 else black, 0, CHARS.size() - 1)
+		if _players[i] != null:
+			if _players[i].type == type:
+				continue
+			_players[i].model.queue_free()
+		_players[i] = _player(1.0 if i == 0 else -1.0, type)
+
+
+func players() -> Array:
+	return _players
+
+
+# nama di meja, depan masing-masing pemain
+func set_names(white: String, black: String) -> void:
+	_tags[0].text = white
+	_tags[1].text = black
+
+
+# tinggi kepala pemain (untuk balon pesan)
+func head_point(white: bool) -> Vector3:
+	return Vector3(0, 5.0, SEAT * (1 if white else -1))
+
+
+# ---------- perabot ----------
+
+static func _material(color: Color, roughness := 0.7, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = roughness
+	m.metallic = metal
 	return m
+
+
+# serat kayu dari derau yang diregangkan
+static func wood(color: Color, roughness := 0.45) -> StandardMaterial3D:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.03
+	var ramp := Gradient.new()
+	ramp.set_color(0, color.darkened(0.3))
+	ramp.set_color(1, color.lightened(0.14))
+	var texture := NoiseTexture2D.new()
+	texture.noise = noise
+	texture.color_ramp = ramp
+	texture.seamless = true
+	var m := _material(Color.WHITE, roughness)
+	m.albedo_texture = texture
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.55, 0.55, 0.045)
+	return m
+
+
+func _add(mesh: Mesh, material: Material, at: Vector3, turn := Vector3.ZERO, parent: Node3D = self) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.position = at
+	node.rotation = turn
+	parent.add_child(node)
+	return node
 
 
 static func _box(size: Vector3) -> BoxMesh:
@@ -52,36 +123,100 @@ static func _box(size: Vector3) -> BoxMesh:
 	return m
 
 
-func _mesh(mesh: Mesh, material: Material, at: Vector3) -> void:
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.material_override = material
-	node.position = at
-	add_child(node)
+static func _tube(top: float, bottom: float, height: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = top
+	m.bottom_radius = bottom
+	m.height = height
+	m.radial_segments = 16
+	return m
 
 
-func _player(side: float, scene: PackedScene) -> Player:
+static func _ball(radius: float) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = radius * 2
+	m.radial_segments = 16
+	m.rings = 8
+	return m
+
+
+func _furniture() -> void:
+	var dark := wood(Color("4e2a14"), 0.35)
+	var warm := wood(Color("7a4a22"), 0.4)
+	var gold := _material(Color("d9a84a"), 0.3, 0.85)
+	var felt := _material(Color("14573f"), 0.95)
+	# daun meja bersudut bulat: dua balok bersilang dan empat silinder di sudut
+	for layer in [[-0.8, 0.34, 14.6, 12.6, warm], [-1.04, 0.16, 14.2, 12.2, dark]]:
+		var y: float = layer[0]
+		var thick: float = layer[1]
+		var w: float = layer[2]
+		var d: float = layer[3]
+		_add(_box(Vector3(w - 1.6, thick, d)), layer[4], Vector3(0, y, 0))
+		_add(_box(Vector3(w, thick, d - 1.6)), layer[4], Vector3(0, y, 0))
+		for x in [-1.0, 1.0]:
+			for z in [-1.0, 1.0]:
+				_add(_tube(0.8, 0.8, thick), layer[4], Vector3(x * (w / 2 - 0.8), y, z * (d / 2 - 0.8)))
+	_add(_box(Vector3(11.0, 0.03, 10.6)), felt, Vector3(0, -0.622, 0))
+	for x in [-5.58, 5.58]:
+		_add(_box(Vector3(0.14, 0.06, 10.9)), gold, Vector3(x, -0.61, 0))
+	for z in [-5.38, 5.38]:
+		_add(_box(Vector3(11.3, 0.06, 0.14)), gold, Vector3(0, -0.61, z))
+	for x in [-6.3, 6.3]: # rangka bawah
+		_add(_box(Vector3(0.3, 0.8, 9.6)), dark, Vector3(x, -1.5, 0))
+	for z in [-5.3, 5.3]:
+		_add(_box(Vector3(12.2, 0.8, 0.3)), dark, Vector3(0, -1.5, z))
+	var leg := -1.12 - FLOOR # kaki meja tirus
+	for x in [-6.4, 6.4]:
+		for z in [-5.4, 5.4]:
+			_add(_tube(0.48, 0.24, leg), dark, Vector3(x, FLOOR + leg / 2, z))
+			_add(_ball(0.55), gold, Vector3(x, -1.7, z))
+			_add(_tube(0.3, 0.36, 0.3), gold, Vector3(x, FLOOR + 0.15, z))
+	for side in [1.0, -1.0]:
+		_chair(side, dark, gold)
+
+
+func _chair(side: float, frame: Material, gold: Material) -> void:
+	var cushion := _material(Color("9b1c31"), 0.85)
+	var seat := HIP - 0.75
+	var back := (SEAT + 1.55) * side
+	_add(_box(Vector3(4.4, 0.35, 3.2)), frame, Vector3(0, seat - 0.3, (SEAT + 0.2) * side))
+	_add(_box(Vector3(3.9, 0.45, 2.7)), cushion, Vector3(0, seat, (SEAT + 0.2) * side))
+	var front_leg := seat - 0.4 - FLOOR
+	var rest := Node3D.new()
+	add_child(rest)
+	_backs.append(rest)
+	for x in [-1.9, 1.9]:
+		_add(_tube(0.24, 0.15, front_leg), frame, Vector3(x, FLOOR + front_leg / 2, (SEAT - 1.1) * side))
+		var low := seat - FLOOR # kaki belakang sampai dudukan
+		_add(_tube(0.22, 0.18, low), frame, Vector3(x, FLOOR + low / 2, back))
+		_add(_tube(0.22, 0.22, 3.0 - seat), frame, Vector3(x, (3.0 + seat) / 2, back), Vector3.ZERO, rest)
+		_add(_ball(0.34), gold, Vector3(x, 3.2, back), Vector3.ZERO, rest)
+	_add(_tube(0.28, 0.28, 3.8), frame, Vector3(0, 2.6, back), Vector3(0, 0, PI / 2), rest)
+	_add(_tube(0.16, 0.16, 3.8), frame, Vector3(0, -1.6, back), Vector3(0, 0, PI / 2), rest)
+	for x in [-1.0, 0.0, 1.0]:
+		_add(_box(Vector3(0.5, 4.1, 0.18)), frame, Vector3(x, 0.5, back), Vector3.ZERO, rest)
+	_add(_tube(0.5, 0.5, 0.22), gold, Vector3(0, 0.5, back - 0.12 * side), Vector3(PI / 2, 0, 0), rest)
+
+
+# ---------- pemain ----------
+
+func _player(side: float, type: int) -> Player:
 	var p := Player.new()
 	p.sign = side
-	p.model = scene.instantiate()
+	p.type = type
+	p.model = (load("res://models/%s.glb" % CHARS[type]) as PackedScene).instantiate()
 	p.model.scale = Vector3.ONE * SIZE
 	p.model.rotation.y = PI if side > 0 else 0.0 # depan model = +z
+	p.model.position = Vector3(0, HIP - HIP_REST * SIZE, SEAT * side)
 	add_child(p.model)
 	p.bones = p.model.find_children("*", "Skeleton3D", true, false)[0]
 	for node: MeshInstance3D in p.model.find_children("*", "MeshInstance3D", true, false):
-		var label := String(node.name).to_lower()
-		if "feet" in label or "foot" in label:
-			node.visible = false # selalu di bawah meja
-		elif node.skin:
+		if node.skin:
 			node.custom_aabb = AABB(Vector3(-50, -50, -50), Vector3(100, 100, 100)) # pose jauh tidak membuatnya hilang
 			p.parts.append([node, node.mesh, _arms_only(node, p.bones)])
 	for letter in ["L", "R"]:
 		p.arms.append(_arm_info(p.bones, letter))
-	p.tag.font_size = 72
-	p.tag.pixel_size = 0.008
-	p.tag.outline_size = 20
-	p.tag.modulate = Color("ffd67a")
-	add_child(p.tag)
 	return p
 
 
@@ -118,7 +253,7 @@ static func _arms_only(node: MeshInstance3D, bones: Skeleton3D) -> ArrayMesh:
 		data[Mesh.ARRAY_INDEX] = left
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, source.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		var skin: BaseMaterial3D = source.surface_get_material(s).duplicate()
-		skin.cull_mode = BaseMaterial3D.CULL_DISABLED # ujung potongan di siku tidak tampak bolong
+		skin.cull_mode = BaseMaterial3D.CULL_DISABLED # ujung potongan di bahu tidak tampak bolong
 		out.surface_set_material(out.get_surface_count() - 1, skin)
 	return out
 
@@ -126,33 +261,24 @@ static func _arms_only(node: MeshInstance3D, bones: Skeleton3D) -> ArrayMesh:
 static func _arm_info(bones: Skeleton3D, letter: String) -> Dictionary:
 	var at := func(bone: String) -> int: return bones.find_bone(bone + "." + letter)
 	var rest := func(bone: String) -> Vector3: return bones.get_bone_global_rest(at.call(bone)).origin
-	var forward: Vector3 = (rest.call("Middle2") - rest.call("Wrist")).normalized()
+	var forward: Vector3 = (rest.call("Middle2") - rest.call("Wrist")).normalized() # pangkal semua jari satu titik
 	var across: Vector3 = (rest.call("Index2") - rest.call("Pinky2")).normalized()
 	var palm := forward.cross(across).normalized()
 	if palm.dot(rest.call("Thumb2") - rest.call("Wrist")) < 0:
 		palm = -palm
 	var fingers := []
-	for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+	for finger: String in FINGER_CURL:
 		for i in range(1, 4):
 			var bone: int = at.call(finger + str(i))
 			if bone < 0:
 				continue
 			var axis := bones.get_bone_global_rest(bone).basis.orthonormalized().inverse() * forward.cross(palm).normalized()
-			fingers.append([bone, axis.normalized(), bones.get_bone_rest(bone).basis.get_rotation_quaternion(), 0.45 if finger == "Thumb" else 1.0])
+			fingers.append([bone, axis.normalized(), bones.get_bone_rest(bone).basis.get_rotation_quaternion(), FINGER_CURL[finger]])
 	return {"upper": at.call("UpperArm"), "lower": at.call("LowerArm"), "wrist": at.call("Wrist"), "middle": at.call("Middle2"),
 		"index": at.call("Index2"), "pinky": at.call("Pinky2"), "fingers": fingers,
-		"a": rest.call("UpperArm").distance_to(rest.call("LowerArm")), "b": rest.call("LowerArm").distance_to(rest.call("Wrist"))}
-
-
-# nama di meja, depan masing-masing pemain
-func set_names(white: String, black: String) -> void:
-	_players[0].tag.text = white
-	_players[1].tag.text = black
-
-
-# tinggi kepala pemain (untuk balon pesan)
-func head_point(white: bool) -> Vector3:
-	return Vector3(0, 5.0, SEAT * (1 if white else -1))
+		"tips": [at.call("Index3"), at.call("Thumb3")],
+		"a": rest.call("UpperArm").distance_to(rest.call("LowerArm")), "b": rest.call("LowerArm").distance_to(rest.call("Wrist")),
+		"hand": rest.call("Wrist").distance_to(rest.call("Middle2")) * 1.7}
 
 
 # ---------- pose ----------
@@ -208,87 +334,159 @@ static func _curl(bones: Skeleton3D, arm: Dictionary, amount: float) -> void:
 		bones.set_bone_pose_rotation(finger[0], finger[2] * Quaternion(finger[1], amount * finger[3]))
 
 
-func _process(delta: float) -> void:
-	var seconds := Time.get_ticks_msec() / 1000.0
+# duduk: paha ke depan, betis turun, telapak kaki di lantai
+func _sit(p: Player, front: Vector3) -> void:
+	var bones := p.bones
+	var into := bones.global_transform.affine_inverse()
+	var root := bones.find_bone("Root")
+	for letter in ["L", "R"]:
+		var upper := bones.find_bone("UpperLeg." + letter)
+		var lower := bones.find_bone("LowerLeg." + letter)
+		var foot := bones.find_bone("Foot." + letter)
+		var hip: Vector3 = bones.global_transform * bones.get_bone_global_pose(upper).origin
+		var spread: float = signf((hip - p.model.position).dot(front.cross(Vector3.UP))) * 0.35
+		var thigh := (front + front.cross(Vector3.UP) * spread * 0.4 - Vector3.UP * 0.06).normalized()
+		_aim(bones, upper, lower, into * (hip + thigh * 6.0))
+		var rest := bones.get_bone_global_rest(lower)
+		var shin := bones.get_bone_global_rest(foot).origin - rest.origin
+		var length := shin.length() * bones.global_basis.get_scale().x
+		var knee: Vector3 = bones.global_transform * bones.get_bone_global_pose(lower).origin
+		var down := (Vector3.DOWN + front * 0.12).normalized()
+		var basis := bones.get_bone_global_pose(lower).basis.orthonormalized()
+		var now := (basis * (rest.basis.orthonormalized().inverse() * shin)).normalized()
+		_set_global(bones, lower, Basis(Quaternion(now, (into.basis * down).normalized())) * basis)
+		bones.set_bone_pose_position(foot, bones.get_bone_global_pose(root).affine_inverse() * (into * (knee + down * length)))
+
+
+func carrying() -> bool:
+	return _carrier >= 0
+
+
+# dipanggil papan tiap bingkai: mulai gerakan baru dan jalankan bidak seirama tangan
+func step(delta: float) -> void:
 	var now := [board.last_from, board.last_to]
 	if now != _move:
 		_move = now
-		_reach = 0.0 if board.anim_time < 1 else REACH # hanya untuk langkah yang dianimasikan
-	_reach = minf(REACH, _reach + delta)
-	var mover := -1
+		_carrier = -1
+		if board.anim_time < 1 and now[1] >= 0 and board.pieces[now[1]] != 0:
+			_carrier = 0 if board.pieces[now[1]] > 0 else 1
+			var mover: Player = _players[_carrier]
+			mover.t = 0.0
+			mover.from = now[0]
+			mover.to = now[1]
+			mover.height = board.HEIGHT[absi(board.pieces[now[1]])]
+	for p: Player in _players:
+		p.t = minf(MOVE_TIME, p.t + delta)
+	if _carrier >= 0:
+		var f: float = _players[_carrier].t / MOVE_TIME
+		board.anim_time = smoothstep(GRAB, DROP, f)
+		if f >= DROP:
+			_carrier = -1
+
+
+func _process(delta: float) -> void:
+	var seconds := Time.get_ticks_msec() / 1000.0
 	var focus := Vector3.ZERO
-	if now[1] >= 0 and board.pieces[now[1]] != 0:
-		mover = 0 if board.pieces[now[1]] > 0 else 1
-		focus = board._center(now[1])
+	if board.last_to >= 0:
+		focus = board.piece_position(board.last_to)
 	if board.selected >= 0:
 		focus = board._center(board.selected)
 	var camera := get_viewport().get_camera_3d()
 	for i in 2:
-		_pose(_players[i], i, delta, seconds, focus, now, mover == i and _reach < REACH and now[0] >= 0, camera)
+		_pose(_players[i], i, delta, seconds, focus, camera)
 
 
-func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, now: Array, moving: bool, camera: Camera3D) -> void:
-	var near := camera != null and camera.global_position.z * p.sign > absf(camera.global_position.x) * 0.6 and camera.global_position.z * p.sign > 4
+func _pose(p: Player, i: int, delta: float, seconds: float, focus: Vector3, camera: Camera3D) -> void:
+	var near: bool = not board.menu and camera != null and camera.global_position.z * p.sign > absf(camera.global_position.x) * 0.6 and camera.global_position.z * p.sign > 4
+	_backs[i].visible = not near
 	for part in p.parts:
 		part[0].mesh = part[2] if near else part[1]
 		part[0].visible = part[0].mesh.get_surface_count() > 0
 	# nama: di meja untuk pemain dekat, melayang di atas kepala untuk yang di seberang
-	p.tag.position = Vector3(0, -0.55, (SEAT - 1.3) * p.sign) if near else Vector3(0, 5.3, SEAT * p.sign)
-	p.tag.rotation = Vector3(-PI / 2, 0.0 if p.sign > 0 else PI, 0)
-	p.tag.billboard = BaseMaterial3D.BILLBOARD_DISABLED if near else BaseMaterial3D.BILLBOARD_ENABLED
+	var tag: Label3D = _tags[i]
+	tag.position = Vector3(0, -0.5, (SEAT - 1.4) * p.sign) if near else Vector3(0, 5.3, SEAT * p.sign)
+	tag.rotation = Vector3(-PI / 2, 0.0 if p.sign > 0 else PI, 0)
+	tag.billboard = BaseMaterial3D.BILLBOARD_DISABLED if near else BaseMaterial3D.BILLBOARD_ENABLED
 
 	var front := Vector3(0, 0, -p.sign)
 	var right := front.cross(Vector3.UP) # kanan pemain
 	var bones := p.bones
 	bones.reset_bone_poses()
-
-	# tujuan tangan yang sedang melangkah
-	var reaching := -1
-	var goal := Vector3.ZERO
-	var out := 0.0 # seberapa jauh tangan sudah meninggalkan posisi diam
-	var pinch := 0.15
-	if moving:
-		var from: Vector3 = board._center(now[0])
-		var to: Vector3 = board._center(now[1])
-		reaching = 1 if (from - p.model.position).dot(right) >= 0 else 0
-		var t := _reach / REACH
-		out = smoothstep(0.0, 0.3, t) - smoothstep(0.7, 1.0, t)
-		var carry := smoothstep(0.3, 0.7, t)
-		goal = from.lerp(to, carry) + Vector3(0, 1.9 + sin(PI * carry) * 1.0, 0) - front * 0.9
-		pinch = 0.75 if t > 0.25 and t < 0.72 else 0.15
-
-	# badan maju hanya sejauh yang tidak bisa dicapai lengan
-	var base := Vector3(0, HIP - HIP_REST * SIZE + sin(seconds * 1.7 + i * 2.1) * 0.04, SEAT * p.sign)
+	var base := Vector3(0, HIP - HIP_REST * SIZE + sin(seconds * 1.7 + i * 2.1) * 0.03, SEAT * p.sign)
 	p.model.position = base
-	p.lean = lerpf(p.lean, 0.18 + out * 0.35, minf(1.0, delta * 10))
-	_turn(bones, bones.find_bone("Abdomen"), right, -p.lean * 0.5)
-	_turn(bones, bones.find_bone("Chest"), right, -p.lean * 0.5)
-	if reaching >= 0:
-		var arm: Dictionary = p.arms[reaching]
-		var shoulder: Vector3 = bones.global_transform * bones.get_bone_global_pose(arm.upper).origin
-		var length: float = (arm.a + arm.b) * bones.global_basis.get_scale().x * 0.94
-		var short := goal - shoulder
-		var over := maxf(0.0, short.length() - length)
-		if over > 0:
-			var shift := short.normalized() * over
-			p.model.position = base + Vector3(shift.x, maxf(shift.y, 0.0), shift.z) * clampf(out * 1.2, 0.0, 1.0)
+	_sit(p, front)
 
-	# kepala melirik petak terakhir
+	# garis waktu gerakan: s = 0 di posisi diam, 1 di bidak
+	var f := p.t / MOVE_TIME
+	var s := smoothstep(0.0, GRAB, f) * (1.0 - smoothstep(DROP, 1.0, f))
+	var reaching := -1
+	var tip := Vector3.ZERO # titik yang dijepit jari
+	if f < 1.0 and p.from >= 0:
+		reaching = 1 if board._center(p.from).dot(right) >= 0 else 0
+		var held: Vector3 = board._center(p.from)
+		if f >= DROP:
+			held = board._center(p.to)
+		elif f > GRAB:
+			held = board.piece_position(p.to)
+		tip = held + Vector3(0, p.height * 0.8, 0)
+
+	var lean := 0.16 + s * 0.5
+	_turn(bones, bones.find_bone("Abdomen"), right, -lean * 0.45)
+	_turn(bones, bones.find_bone("Chest"), right, -lean * 0.55)
+
+	var rests: Array = []
+	for k in 2:
+		var side := right * (1.0 if k == 1 else -1.0)
+		rests.append(Vector3(0, -0.28 + sin(seconds * 2.0 + k * 1.3 + i) * 0.015, (SEAT - 1.9) * p.sign) + side * 1.45)
+
+	# kepala melirik bidak
 	var head := bones.find_bone("Head")
-	_turn(bones, head, Vector3.UP, clampf(atan2(focus.dot(-right), SEAT), -0.5, 0.5) + sin(seconds * 0.45 + i * 3) * 0.05)
-	_turn(bones, head, right, -0.12 + sin(seconds * 0.6 + i) * 0.03)
+	var look := tip if reaching >= 0 else focus
+	_turn(bones, head, Vector3.UP, clampf(atan2(look.dot(-right), SEAT), -0.5, 0.5) + sin(seconds * 0.45 + i * 3) * 0.04)
+	_turn(bones, head, right, -0.1 - s * 0.15 + sin(seconds * 0.6 + i) * 0.02)
 
 	for k in 2:
 		var arm: Dictionary = p.arms[k]
 		var side := right * (1.0 if k == 1 else -1.0)
-		var target := Vector3(0, -0.3 + sin(seconds * 2.0 + k * 1.3 + i) * 0.02, (SEAT - 1.7) * p.sign) + side * 1.5
-		var point := (front * 0.9 - side * 0.45 + Vector3(0, -0.1, 0)).normalized()
-		var curl := 0.15
+		var pole := side + Vector3(0, -0.45, 0) - front * 0.25
+		var rest: Vector3 = rests[k]
+		var fingers := (front * 0.9 - side * 0.45 + Vector3(0, -0.12, 0)).normalized()
+		var curl := 0.12
 		if k == reaching:
-			target = target.lerp(goal, out)
-			point = point.lerp((front + Vector3(0, -0.75, 0)).normalized(), out).normalized()
-			curl = pinch
-		p.grip[k] = lerpf(p.grip[k], curl, minf(1.0, delta * 14))
-		_solve(bones, arm, target, side + Vector3(0, -0.35, 0) - front * 0.2)
-		_orient_hand(bones, arm, point, -side)
-		_curl(bones, arm, p.grip[k])
+			var point := (front * 0.55 + Vector3.DOWN).normalized() # jari datang dari atas
+			fingers = fingers.slerp(point, s)
+			curl = 0.62 if f > GRAB - 0.06 and f < DROP + 0.04 else lerpf(0.12, -0.05, s)
+		p.grip[k] = lerpf(p.grip[k], curl, minf(1.0, delta * 16))
+		if k != reaching:
+			_solve(bones, arm, rest, pole)
+			_orient_hand(bones, arm, fingers, -side)
+			_curl(bones, arm, p.grip[k])
+			continue
+		var scale_now: float = bones.global_basis.get_scale().x
+		var wrist: Vector3 = rest.lerp(tip - fingers * arm.hand * scale_now, s)
+		wrist.y += sin(PI * s) * 1.5 # melengkung di atas bidak lain
+		# dua putaran: putaran kedua mengoreksi selisih titik jepit yang sebenarnya
+		for pass_number in 3:
+			p.model.position = base
+			_lean_to(p, arm, wrist)
+			_solve(bones, arm, wrist, pole)
+			_orient_hand(bones, arm, fingers, -side)
+			_curl(bones, arm, p.grip[k])
+			var pinch := Vector3.ZERO
+			for bone in arm.tips:
+				pinch += bones.global_transform * bones.get_bone_global_pose(bone).origin / 2.0
+			p.miss = pinch.distance_to(tip)
+			if pass_number < 2:
+				wrist += (tip - pinch) * s
+
+
+# lengan tidak sampai: sisanya dengan memajukan badan
+func _lean_to(p: Player, arm: Dictionary, wrist: Vector3) -> void:
+	var bones := p.bones
+	var shoulder: Vector3 = bones.global_transform * bones.get_bone_global_pose(arm.upper).origin
+	var reach: float = (arm.a + arm.b) * bones.global_basis.get_scale().x * 0.95
+	var short := wrist - shoulder
+	var flat := Vector3(short.x, 0, short.z)
+	var over := flat.length() - sqrt(maxf(0.0, reach * reach - short.y * short.y))
+	if over > 0:
+		p.model.position += flat.normalized() * over

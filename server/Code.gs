@@ -41,10 +41,11 @@ function route(p) {
   if (p.action === "profile_get") return profileGet(id);
   if (/^(profile_save|friends|friend_add|friend_accept|friend_remove|view)$/.test(p.action)) return social(p, id, name);
   var pid = /^[A-Z2-9]{8}$/.test(p.code) ? p.code : ""; // ID teman, boleh dilihat lawan
-  if (p.action === "create") return create(id, name, pid);
+  var character = Math.max(0, Math.min(4, Math.floor(Number(p.char)) || 0));
+  if (p.action === "create") return create(id, name, pid, character);
 
   var room = loadRoom(String(p.room || ""));
-  if (p.action === "join") return join(room, id, name, pid);
+  if (p.action === "join") return join(room, id, name, pid, character, p.spin === "1");
   if (p.action === "watch") return view(room, "s"); // penonton: hanya membaca
   var me = room.ids.w === id ? "w" : room.ids.b === id ? "b" : fail("player");
   var now = Date.now();
@@ -180,27 +181,42 @@ function profileGet(id) {
   return { ok: true, profile: me && { n: me.n, a: me.a, g: me.g, v: me.v, k: me.k, st: me.st } };
 }
 
-function create(id, name, pid) {
+function create(id, name, pid, character) {
   var cache = CacheService.getScriptCache();
   var code;
   do code = String(10000 + Math.floor(Math.random() * 90000));
   while (cache.get("r:" + code));
-  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, seen: {}, moves: [], result: null, winner: null };
+  var room = { code: code, status: "waiting", ids: { w: id }, names: { w: name }, codes: { w: pid }, chars: { w: character }, seen: {}, moves: [], result: null, winner: null };
   saveRoom(room);
   return view(room, "w");
 }
 
-function join(room, id, name, pid) {
+function join(room, id, name, pid, character, spin) {
   if (room.ids.b === id) return view(room, "b");
+  if (room.status !== "waiting" && room.ids.w === id) return view(room, "w"); // sudah duduk, warnanya hasil undian
   if (room.status !== "waiting" || room.ids.w === id) fail("full");
   room.ids.b = id;
   room.names.b = name;
   room.codes = room.codes || {};
   room.codes.b = pid;
+  room.chars = room.chars || { w: 0 };
+  room.chars.b = character === room.chars.w ? (character + 1) % 5 : character; // tidak boleh sama
+  var mine = "b";
+  if (spin) { // undi siapa yang putih
+    room.spin = true;
+    if (Math.random() < 0.5) {
+      ["ids", "names", "codes", "chars"].forEach(function (key) {
+        var swap = room[key].w;
+        room[key].w = room[key].b;
+        room[key].b = swap;
+      });
+      mine = "w";
+    }
+  }
   room.status = "playing";
   room.seen = { w: Date.now(), b: Date.now() };
   saveRoom(room);
-  return view(room, "b");
+  return view(room, mine);
 }
 
 function loadRoom(code) {
@@ -216,7 +232,7 @@ function view(room, me) {
   return {
     ok: true, room: room.code, color: me, status: room.status, moves: room.moves,
     white: room.names.w, black: room.names.b || null, result: room.result, winner: room.winner,
-    chat: room.chat || [], wc: (room.codes || {}).w || "", bc: (room.codes || {}).b || "",
+    chat: room.chat || [], wk: (room.chars || {}).w || 0, bk: (room.chars || {}).b, spin: !!room.spin, wc: (room.codes || {}).w || "", bc: (room.codes || {}).b || "",
   };
 }
 

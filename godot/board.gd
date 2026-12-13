@@ -42,6 +42,12 @@ var rook_to := -1
 var anim_time := 1.0 # 0..1
 
 var table: Node3D
+var scenery: Node3D
+var menu_yaw := 0.0 # putaran halaman utama: berjalan sendiri, bisa digeser
+var menu_pitch := 34.0
+var menu_zoom := 1.0
+var _touched := -10.0 # kapan halaman utama terakhir digeser, detik
+var _ghost_time := 1.0 # bidak termakan yang sedang terpental
 var _camera := Camera3D.new()
 var _sky: ShaderMaterial
 var _shown: Array = [] # warna yang sedang tampil, mengejar warna tema
@@ -108,6 +114,8 @@ func _ready() -> void:
 	table = preload("res://table.gd").new()
 	table.board = self
 	add_child(table)
+	scenery = preload("res://scenery.gd").new()
+	add_child(scenery)
 	_ring = _disc(.38, .49)
 	_dot = _disc(0, .17)
 
@@ -132,6 +140,7 @@ func _backdrop() -> void:
 	shader.code = """shader_type canvas_item;
 uniform vec3 top : source_color;
 uniform vec3 bottom : source_color;
+uniform float stars = 1.0;
 void fragment() {
 	vec2 v = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
 	vec3 c = mix(bottom, top, smoothstep(-1.0, 1.1, v.y));
@@ -139,7 +148,7 @@ void fragment() {
 	c += top.brg * 0.35 * exp(-3.5 * length(v - vec2(0.7 * cos(TIME * 0.17), -0.5)));
 	vec2 g = floor(v * vec2(38.0, 76.0));
 	float h = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
-	if (h > 0.992) c += vec3(0.6) * (0.5 + 0.5 * sin(TIME * 2.0 + h * 900.0)) * smoothstep(0.45, 0.05, length(fract(v * vec2(38.0, 76.0)) - 0.5));
+	if (h > 0.992) c += vec3(0.6) * (0.5 + 0.5 * sin(TIME * 2.0 + h * 900.0)) * smoothstep(0.45, 0.05, length(fract(v * vec2(38.0, 76.0)) - 0.5)) * stars;
 	COLOR = vec4(c, 1.0);
 }
 """
@@ -401,13 +410,20 @@ func refresh() -> void:
 		_marks.append(mark)
 
 
+func set_scenery(index: int) -> void:
+	scenery.build(index)
+	_sky.set_shader_parameter("stars", 1.0 if scenery.current == 0 else 0.0)
+
+
 func _process(delta: float) -> void:
 	var seconds := Time.get_ticks_msec() / 1000.0
+	table.step(delta)
 	var goal: Array = THEMES[theme_index % THEMES.size()]
 	for i in goal.size():
 		_shown[i] = _shown[i].lerp(Color(goal[i]), minf(1.0, delta * 6))
-	_sky.set_shader_parameter("top", _shown[3])
-	_sky.set_shader_parameter("bottom", _shown[4])
+	var sky: Array = scenery.SKIES[maxi(0, scenery.current)]
+	_sky.set_shader_parameter("top", _shown[3] if sky.is_empty() else sky[0])
+	_sky.set_shader_parameter("bottom", _shown[4] if sky.is_empty() else sky[1])
 	_frame_material.albedo_color = _shown[2]
 	for i in 64:
 		@warning_ignore("integer_division")
@@ -420,7 +436,8 @@ func _process(delta: float) -> void:
 			color = color.lerp(Color("ff2222"), 0.55 + 0.35 * sin(seconds * 9))
 		_squares[i].albedo_color = color
 	_update_camera(delta, seconds)
-	anim_time = minf(1.0, anim_time + delta / ANIM)
+	if not table.carrying(): # selagi dipegang, tangan yang menentukan
+		anim_time = minf(1.0, anim_time + delta / ANIM)
 	var ease_t := anim_time * anim_time * (3 - 2 * anim_time)
 	for i in 64:
 		if pieces[i] != 0:
@@ -428,12 +445,16 @@ func _process(delta: float) -> void:
 	var pulse := 1 + 0.1 * sin(seconds * 6)
 	for mark in _marks:
 		mark.scale = Vector3(pulse, 1, pulse)
-	_ghost.visible = anim_taken != 0 and anim_time < 1
+	if anim_time <= 0.0:
+		_ghost_time = 0.0
+	elif anim_time > 0.85:
+		_ghost_time = minf(1.0, _ghost_time + delta / 0.45)
+	_ghost.visible = anim_taken != 0 and _ghost_time < 1
 	if _ghost.visible: # bidak yang dimakan: terpental, berputar, mengecil
 		_ghost.mesh = _meshes[absi(anim_taken)]
 		_ghost.material_override = _piece_material(anim_taken > 0)
-		var turn := Basis(Vector3(1, 0.3, 0.6).normalized(), deg_to_rad(540 * ease_t)).scaled(Vector3.ONE * maxf(0.001, 1 - ease_t))
-		_ghost.transform = Transform3D(turn, _center(taken_square) + Vector3(ease_t * 1.2, 2.4 * ease_t, 0))
+		var turn := Basis(Vector3(1, 0.3, 0.6).normalized(), deg_to_rad(540 * _ghost_time)).scaled(Vector3.ONE * maxf(0.001, 1 - _ghost_time))
+		_ghost.transform = Transform3D(turn, _center(taken_square) + Vector3(_ghost_time * 1.2, 2.4 * _ghost_time, 0))
 	for i in range(_bits.size() - 1, -1, -1):
 		var bit: Dictionary = _bits[i]
 		bit.age += delta
@@ -452,26 +473,36 @@ func _update_camera(delta: float, seconds: float) -> void:
 	var view := get_viewport().get_visible_rect().size
 	var tangent := tan(deg_to_rad(18))
 	# jarak disesuaikan agar seluruh papan muat di layar potret
-	var distance := maxf(5.1 / (tangent * view.x / view.y), 5.6 / tangent) * (1.5 if menu else zoom)
+	var distance := maxf(5.1 / (tangent * view.x / view.y), 5.6 / tangent) * (1.5 * menu_zoom if menu else zoom)
+	if menu and seconds - _touched > 3.0:
+		menu_yaw = fposmod(menu_yaw + delta * 9, 360.0)
 	# di menu papan digeser naik menjauhi tombol; saat main turun sedikit supaya lawan di seberang terlihat
 	var away := Vector3(sin(deg_to_rad(yaw)), 0, cos(deg_to_rad(yaw))) * -1.6
-	var look := Vector3(0, -4.4, 0) if menu else away + Vector3(0, 0.6, 0)
+	var look := Vector3(0, -4.4 * menu_zoom, 0) if menu else away + Vector3(0, 0.6, 0)
 	var lift := 0.0 if menu else 1.0
 	_spin = minf(1.0, _spin + delta / 0.9)
-	var a := deg_to_rad((seconds * 9 if menu else yaw) + 360 * _spin * _spin * (3 - 2 * _spin))
-	var b := deg_to_rad(34.0 if menu else pitch)
+	var a := deg_to_rad((menu_yaw if menu else yaw) + 360 * _spin * _spin * (3 - 2 * _spin))
+	var b := deg_to_rad(menu_pitch if menu else pitch)
 	_camera.position = Vector3(cos(b) * sin(a), sin(b), cos(b) * cos(a)) * distance * (1.0 + 0.08 * lift)
 	_camera.look_at(look)
 
 
-func _piece_transform(i: int, ease_t: float, seconds: float) -> Transform3D:
+# letak bidak di petak itu, termasuk saat sedang dibawa
+func piece_position(i: int, ease_t := -1.0) -> Vector3:
+	if ease_t < 0:
+		ease_t = anim_time * anim_time * (3 - 2 * anim_time)
 	var at := _center(i)
-	var type := absi(pieces[i])
 	if ease_t < 1 and (i == anim_to or i == rook_to):
 		var from := _center(anim_from if i == anim_to else rook_from)
 		at = from.lerp(at, ease_t)
-		at.y = sin(PI * ease_t) * (1.5 if type == Chess.N or i == rook_to else 0.55)
-	elif i == selected:
+		at.y = sin(PI * ease_t) * (1.7 if i == rook_to or absi(pieces[i]) == Chess.N else 1.1)
+	return at
+
+
+func _piece_transform(i: int, ease_t: float, seconds: float) -> Transform3D:
+	var at := piece_position(i, ease_t)
+	var type := absi(pieces[i])
+	if i == selected and not (ease_t < 1 and i == anim_to):
 		at.y = 0.28 + 0.07 * sin(seconds * 5)
 	var angle := PI if pieces[i] < 0 else 0.0
 	if type == Chess.N: # profil selalu menghadap kiri layar, dari sudut kamera mana pun
@@ -490,21 +521,27 @@ func _input(event: InputEvent) -> void:
 		_span = 0.0
 	elif event is InputEventScreenDrag:
 		_fingers[event.index] = event.position
-		if _fingers.size() == 2 and not menu:
+		if _fingers.size() == 2:
 			var p: Array = _fingers.values()
 			var span: float = p[0].distance_to(p[1])
 			if _span > 0 and span > 0:
-				zoom = clampf(zoom * _span / span, 0.65, 1.6)
+				_zoom_by(_span / span)
 			_span = span
 			_dragging = true
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _zoom_by(factor: float) -> void:
 	if menu:
-		return
+		menu_zoom = clampf(menu_zoom * factor, 0.6, 1.4)
+		_touched = Time.get_ticks_msec() / 1000.0
+	else:
+		zoom = clampf(zoom * factor, 0.65, 1.6)
+
+
+func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = clampf(zoom * (0.95 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.05), 0.65, 1.6)
+			_zoom_by(0.95 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.05)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				_press = event.position
@@ -513,7 +550,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_down = true
 			elif _down:
 				_down = false
-				if not _dragging:
+				if not _dragging and not menu:
 					var hit := pick(event.position)
 					if hit >= 0:
 						square_tapped.emit(hit)
@@ -521,8 +558,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.position.distance_to(_press) > 12:
 			_dragging = true
 		if _dragging and _fingers.size() < 2:
-			yaw -= (event.position.x - _last.x) * 0.25
-			pitch = clampf(pitch + (event.position.y - _last.y) * 0.18, 22, 88)
+			if menu:
+				menu_yaw -= (event.position.x - _last.x) * 0.35
+				menu_pitch = clampf(menu_pitch + (event.position.y - _last.y) * 0.18, 14, 70)
+				_touched = Time.get_ticks_msec() / 1000.0
+			else:
+				yaw -= (event.position.x - _last.x) * 0.25
+				pitch = clampf(pitch + (event.position.y - _last.y) * 0.18, 22, 88)
 		_last = event.position
 
 
