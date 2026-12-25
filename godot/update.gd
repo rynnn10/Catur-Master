@@ -4,6 +4,7 @@ extends Node
 const REPO := "rynnn10/Catur-Master"
 const DOWNLOADS := "https://github.com/%s/releases/download/" % REPO
 const PAGE := "https://github.com/%s/releases/latest" % REPO
+const WEB_PAGE := "https://rynnn10.github.io/Catur-Master/"
 const APK_MIME := "application/vnd.android.package-archive"
 const FILE := "user://update/CaturMaster.apk"
 
@@ -72,6 +73,9 @@ func history() -> void:
 # ---------- bagikan ----------
 
 func share() -> void:
+	if OS.has_feature("web"):
+		share_text(UI.s("Main Catur Master 3D! Buka: ", "Play Catur Master 3D! Open: ") + WEB_PAGE + UI.s("\nAplikasi Android: ", "\nAndroid app: ") + PAGE)
+		return
 	game.show_popup(GamePopup.new(UI.s("Ajak Temanmu!", "Invite Friends!"), "share", UI.GREEN)
 		.message(UI.s("Sebarkan Catur Master dan cari lawan tangguh.", "Spread Catur Master and find worthy rivals."))
 		.button(UI.s("Kirim file APK", "Send APK file"), UI.GREEN, _share_apk)

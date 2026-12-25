@@ -284,6 +284,9 @@ func _fetch(path: String, done: Callable) -> void:
 
 # Lokasi terakhir yang diketahui Android, lalu diterjemahkan jadi nama daerah oleh Geocoder Android.
 func _locate() -> void:
+	if OS.has_feature("web"):
+		_web_locate()
+		return
 	if not Engine.has_singleton("AndroidRuntime"):
 		game.hint(UI.s("Lokasi hanya bisa dipakai di HP.", "Location only works on a phone."))
 		return
@@ -357,7 +360,7 @@ func _ask_osm(latitude: float, longitude: float) -> void:
 		var reply = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and status == 200 else null
 		if not (reply is Dictionary and reply.get("address") is Dictionary and _set_osm(reply.address)):
 			game.hint(UI.s("Nama daerah tidak ditemukan. Periksa internet.", "Could not name this place. Check your internet.")))
-	http.request("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=id&lat=%.2f&lon=%.2f" % [latitude, longitude], ["User-Agent: CaturMaster"])
+	http.request("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=id&lat=%.2f&lon=%.2f" % [latitude, longitude], [] if OS.has_feature("web") else ["User-Agent: CaturMaster"])
 
 
 func _set_osm(address: Dictionary) -> bool:
@@ -389,6 +392,9 @@ func _set_place(country: String, province: String, city: String) -> bool:
 # ---------- foto ----------
 
 func _choose_photo() -> void:
+	if OS.has_feature("web"):
+		_web_photo()
+		return
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		game.hint(UI.s("Pemilih foto tidak tersedia.", "No photo picker available."))
 		return
@@ -397,6 +403,34 @@ func _choose_photo() -> void:
 		func(ok: bool, paths: PackedStringArray, _filter: int):
 			if ok and not paths.is_empty():
 				use_photo.call_deferred(paths[0]))
+
+
+# pemilih berkas milik browser; hasilnya dititipkan di window.caturFoto
+func _web_photo() -> void:
+	JavaScriptBridge.eval("window.caturFoto='';const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>{const r=new FileReader();r.onload=()=>window.caturFoto=r.result.split(',')[1];r.readAsDataURL(i.files[0]);};i.click();", true)
+	for attempt in 240: # tunggu paling lama 2 menit
+		await get_tree().create_timer(0.5).timeout
+		var data := str(JavaScriptBridge.eval("window.caturFoto", true))
+		if data != "":
+			var file := FileAccess.open("user://pilih.bin", FileAccess.WRITE)
+			file.store_buffer(Marshalls.base64_to_raw(data))
+			file.close()
+			use_photo("user://pilih.bin")
+			return
+
+
+func _web_locate() -> void:
+	game.hint(UI.s("Mencari lokasi…", "Finding your location…"))
+	JavaScriptBridge.eval("window.caturLokasi='';navigator.geolocation.getCurrentPosition(p=>window.caturLokasi=p.coords.latitude+','+p.coords.longitude,()=>window.caturLokasi='gagal',{timeout:15000});", true)
+	for attempt in 40:
+		await get_tree().create_timer(0.5).timeout
+		var at := str(JavaScriptBridge.eval("window.caturLokasi", true))
+		if at == "gagal":
+			break
+		if at != "":
+			_ask_osm(float(at.get_slice(",", 0)), float(at.get_slice(",", 1)))
+			return
+	_no_location()
 
 
 # dipotong persegi, diperkecil 256, dibuat bundar

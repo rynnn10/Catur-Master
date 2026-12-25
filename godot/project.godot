@@ -11,6 +11,10 @@ boot_splash/bg_color=Color(0.086, 0.078, 0.22, 1)
 boot_splash/show_image=false
 config/quit_on_go_back=false
 
+[audio]
+
+general/default_playback_type.web=0
+
 [display]
 
 window/size/viewport_width=412

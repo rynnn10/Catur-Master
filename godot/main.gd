@@ -72,7 +72,15 @@ var last_back := -10000
 var threads: Array = []
 
 
+func _fit_browser() -> void:
+	var size := get_window().size
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP if size.x > size.y * 0.62 else Window.CONTENT_SCALE_ASPECT_EXPAND
+
+
 func _ready() -> void:
+	if OS.has_feature("web"):
+		get_window().size_changed.connect(_fit_browser)
+		_fit_browser()
 	var seat := "" # "hp=1" dari SIMULASI-HP.bat: simpanan dan pemain terpisah
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("hp="):
@@ -293,7 +301,7 @@ func _build_menu() -> Control:
 
 	continue_tile = _tile(l, "restart", UI.s("Lanjutkan", "Continue"), UI.s("Teruskan duel terakhir", "Resume your last duel"), UI.ORANGE, resume_game)
 	_gap(l, 10)
-	_hero(l, "online", UI.s("Mabar", "Play Together"), UI.s("Lewat internet atau satu WiFi", "Internet or the same WiFi"), UI.SKY, func(): online.lobby())
+	_hero(l, "online", UI.s("Mabar", "Play Together"), UI.s("Lewat internet", "Over the internet") if OS.has_feature("web") else UI.s("Lewat internet atau satu WiFi", "Internet or the same WiFi"), UI.SKY, func(): online.lobby())
 	_gap(l, 10)
 	var cards := UI.row(l, 8)
 	_card(cards, "robot", UI.s("Komputer", "Computer"), UI.s("6 tingkat", "6 levels"), UI.PINK, choose_level)
@@ -1425,10 +1433,22 @@ func think() -> void:
 	await get_tree().create_timer(pause).timeout # tunggu tanganmu selesai
 	if ticket != generation:
 		return
-	var thread := Thread.new()
-	threads.append(thread)
 	var position := current().copy()
 	var strength := level
+	if OS.has_feature("web"): # tanpa thread: dicicil di antara bingkai
+		var search := position.start_search(strength)
+		var since := Time.get_ticks_msec()
+		while not position.step_search(search):
+			if Time.get_ticks_msec() - since > 30:
+				await get_tree().process_frame
+				if ticket != generation:
+					return
+				since = Time.get_ticks_msec()
+		if not over and not search.picks.is_empty():
+			apply_move(search.picks.pick_random())
+		return
+	var thread := Thread.new()
+	threads.append(thread)
 	thread.start(func():
 		var m := position.best_move(strength)
 		_thought.call_deferred(thread, ticket, m))

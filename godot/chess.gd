@@ -428,24 +428,41 @@ func _search(depth: int, alpha: int, beta: int, settle: bool) -> int:
 
 # level 0 pemula (acak) .. 5 grandmaster. -1 bila tak ada langkah. Panggil pada salinan bila di thread.
 func best_move(level: int) -> int:
+	var search := start_search(level)
+	while not step_search(search):
+		pass
+	return -1 if search.picks.is_empty() else search.picks.pick_random()
+
+
+# Pencarian dipecah per langkah awal supaya di browser (tanpa thread) layar tetap bergerak.
+func start_search(level: int) -> Dictionary:
 	var moves: Array = Array(all_legal())
 	moves.sort_custom(func(a, b): return _gain(a) > _gain(b))
+	var search := {"moves": moves, "next": 0, "best": -1000000, "picks": [], "depth": 0, "settle": false}
 	if moves.is_empty():
-		return -1
+		return search
 	if level == 0 or (level == 1 and randi() % 100 < 35):
-		return moves.pick_random()
+		search.picks = [moves.pick_random()]
+		search.next = moves.size()
+		return search
 	# ponytail: kedalaman dibatasi 3 karena GDScript; pindah ke GDExtension kalau mau lebih kuat
-	var depth := mini(level, 3)
-	var settle := level == 5 or (level == 4 and board.count(0) > 40) # master: tenangkan hanya di akhir permainan
-	var best := -1000000
-	var picks: Array = []
-	for m in moves:
-		var u := make(m)
-		var score := -_search(depth - 1, -1000000, -(best - 1), settle)
-		unmake(u)
-		if score > best:
-			best = score
-			picks = [m]
-		elif score == best:
-			picks.append(m)
-	return picks.pick_random()
+	search.depth = mini(level, 3)
+	search.settle = level == 5 or (level == 4 and board.count(0) > 40) # master: tenangkan hanya di akhir permainan
+	return search
+
+
+# nilai satu langkah awal; true bila semua sudah dinilai
+func step_search(search: Dictionary) -> bool:
+	if search.next >= search.moves.size():
+		return true
+	var m: int = search.moves[search.next]
+	search.next += 1
+	var u := make(m)
+	var score := -_search(search.depth - 1, -1000000, -(search.best - 1), search.settle)
+	unmake(u)
+	if score > search.best:
+		search.best = score
+		search.picks = [m]
+	elif score == search.best:
+		search.picks.append(m)
+	return search.next >= search.moves.size()

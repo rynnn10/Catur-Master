@@ -17,6 +17,10 @@ Hati-hati:
 - Judul commit tampil sebagai catatan update di HP: tulis dalam bahasa pengguna (`feat: ...` / `fix: ...`), beberapa hal dipisah koma, tanpa tanda kurung.
 - Jangan commit `android/catur.keystore`; kalau hilang atau diganti, HP lain tidak bisa update.
 
+## Versi web
+
+`bangun.sh` juga mengekspor `godot/build/web` (perlu template ekspor web Godot), `rilis.ps1` menimpanya ke cabang `gh-pages`. Yang tidak ada di browser dijaga `OS.has_feature("web")`.
+
 ## Godot (`godot/`)
 
 - Pertama kali setelah clone: `sh godot/bangun.sh siapkan`. Main: `godot/MAIN.bat` (editor: `MAIN.bat -e`).

@@ -160,7 +160,8 @@ static func _field(hint: String, value: String, limit: int) -> LineEdit:
 
 func lobby() -> void:
 	game.show_popup(GamePopup.new(UI.s("Mabar", "Play Together"), "online", UI.SKY)
-		.message(UI.s("Lewat internet, atau satu WiFi tanpa internet.", "Over the internet, or the same WiFi without it."))
+		.message(UI.s("Mabar lewat internet. Satu WiFi hanya ada di aplikasi Android.", "Play over the internet. Same-WiFi play is Android only.") if OS.has_feature("web")
+			else UI.s("Lewat internet, atau satu WiFi tanpa internet.", "Over the internet, or the same WiFi without it."))
 		.button(UI.s("Buat room", "Create a room"), UI.GREEN, create_popup)
 		.button(UI.s("Gabung room", "Join a room"), UI.PURPLE, join_popup)
 		.button(UI.s("Karakter, tema & tempat", "Character, theme & venue"), UI.PINK, look_popup)
@@ -183,7 +184,8 @@ func create_popup() -> void:
 	popup.button(UI.s("Lewat internet", "Over the internet"), UI.GREEN, func():
 		if _ready_server():
 			_enter(server, "create", ""))
-	popup.button(UI.s("Satu WiFi", "Same WiFi"), UI.SKY, host_lan)
+	if not OS.has_feature("web"): # browser tidak bisa menjadi server atau mencari room WiFi
+		popup.button(UI.s("Satu WiFi", "Same WiFi"), UI.SKY, host_lan)
 	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
 	game.show_popup(popup)
 
@@ -213,7 +215,8 @@ func join_popup() -> void:
 		elif _ready_server():
 			popup.close()
 			_enter(server, "join", "&room=" + code.text))
-	popup.button(UI.s("Gabung satu WiFi", "Join on the same WiFi"), UI.SKY, scan_popup)
+	if not OS.has_feature("web"):
+		popup.button(UI.s("Gabung satu WiFi", "Join on the same WiFi"), UI.SKY, scan_popup)
 	popup.button(UI.s("Kembali", "Back"), UI.GREY, lobby)
 	game.show_popup(popup)
 
@@ -405,7 +408,7 @@ func send_chat(emo: int, text: String) -> void:
 
 func _fire_start(fresh: bool) -> void:
 	_fire_stop()
-	if _base != server or not server.begins_with("https:") or Fire.address() == "" or room == "": # server tes lokal tidak ikut
+	if OS.has_feature("web") or _base != server or not server.begins_with("https:") or Fire.address() == "" or room == "": # server tes lokal tidak ikut
 		return
 	_fire_out = Fire.new()
 	_fire_in = Fire.new()

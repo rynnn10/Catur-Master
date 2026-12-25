@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Kirim pembaruan: tes + build APK Godot, pasang ke HP yang tercolok USB, push, lalu terbitkan
+  Kirim pembaruan: tes + build APK Godot, pasang ke HP yang tercolok USB, push, terbitkan versi web, lalu terbitkan
   rilis GitHub (aplikasi di HP lain menampilkan popup update). Dijalankan dari laptop ini.
 .EXAMPLE
   git commit -am "fix: suara"; .\rilis.ps1
@@ -30,6 +30,19 @@ git push
 Assert-Ok "git push"
 
 $v = (Get-Content godot/build/versi.txt -Raw).Trim()
+
+# versi web: cabang gh-pages hanya berisi hasil bangun terbaru, jadi ditimpa (tanpa riwayat)
+$asal = git remote get-url origin
+Push-Location godot/build/web
+if (Test-Path .git) { Remove-Item -Recurse -Force .git }
+git init -q -b gh-pages
+git -c core.autocrlf=false add -A
+git commit -qm "web: v$v"
+git push -q -f $asal gh-pages
+$hasil = $LASTEXITCODE
+Remove-Item -Recurse -Force .git
+Pop-Location
+if ($hasil -ne 0) { throw "terbitkan web gagal" }
 if (@(gh release list -L 100 --json tagName -q ".[].tagName") -contains "v$v") {
     Write-Host "v$v sudah pernah dirilis; tidak ada perubahan aplikasi." -ForegroundColor Yellow
     return

@@ -53,3 +53,10 @@ rm -f godot/build/CaturMaster.apk
 "$GODOT" --headless --path godot --export-release Android build/CaturMaster.apk
 test -f godot/build/CaturMaster.apk
 echo "APK jadi: godot/build/CaturMaster.apk (v$NAME)"
+
+rm -rf godot/build/web
+mkdir -p godot/build/web
+"$GODOT" --headless --path godot --export-release Web build/web/index.html
+test -f godot/build/web/index.pck
+touch godot/build/web/.nojekyll
+echo "Web jadi: godot/build/web (v$NAME)"
