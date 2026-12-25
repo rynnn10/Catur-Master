@@ -68,6 +68,7 @@ if [ -f android/play.keystore ]; then
   export GODOT_ANDROID_KEYSTORE_RELEASE_USER=upload
   export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(cat android/play.keystore.sandi)"
   rm -f godot/build/CaturMaster-PlayStore.aab
+  export GRADLE_OPTS="-Dorg.gradle.daemon=false" # daemon yang tertinggal menahan skrip ini
   "$GODOT" --headless --path godot --install-android-build-template --export-release Play build/CaturMaster-PlayStore.aab
   test -f godot/build/CaturMaster-PlayStore.aab
   rm -f CaturMaster-PlayStore-v*.aab
