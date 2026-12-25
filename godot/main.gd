@@ -308,6 +308,7 @@ func _build_menu() -> Control:
 	_nav(navs, "users", UI.s("Teman", "Friends"), UI.SKY, func(): friends.open())
 	_nav(navs, "gear", UI.s("Setelan", "Settings"), UI.PURPLE, func(): show_settings())
 	_nav(navs, "share", UI.s("Bagikan", "Share"), Color("c2410c"), func(): updater.share())
+	_nav(navs, "heart", UI.s("Donasi", "Donate"), UI.PINK, func(): Donasi.popup(self))
 	_gap(l, 6)
 	UI.label(l, "© Riyan 2025  •  v" + Update.version(), 11, Color(1, 1, 1, 0.6))
 	return l.get_parent()

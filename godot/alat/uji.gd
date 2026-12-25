@@ -134,6 +134,9 @@ func lan(a: Node, b: Node) -> void:
 	a.clock[0] = 0.05
 	check(await until(func(): return a.over, 5), "waktu habis mengakhiri permainan")
 	a.set_pref("waktu", 0)
+	Donasi.popup(a)
+	check(is_instance_valid(a.popup) and load("res://ikon/qr-saweria.png") != null and Donasi.URL == "https://saweria.co/rynnnn10", "popup donasi")
+	a.dismiss()
 	c.show_menu()
 
 
