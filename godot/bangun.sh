@@ -59,7 +59,7 @@ rm -rf godot/build/web
 mkdir -p godot/build/web
 "$GODOT" --headless --path godot --export-release Web build/web/index.html
 test -f godot/build/web/index.pck
-cp godot/privasi.html godot/build/web/
+cp godot/privasi.html godot/google.html godot/build/web/
 touch godot/build/web/.nojekyll
 echo "Web jadi: godot/build/web (v$NAME)"
 

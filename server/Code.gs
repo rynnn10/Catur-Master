@@ -36,11 +36,13 @@ function fail(code) {
 }
 
 function route(p) {
+  if (p.action === "google_put") return googlePut(p); // dipanggil halaman google.html, tanpa id pemain
   var id = String(p.id || "");
   if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) fail("id");
   var name = clean(p.name, 16) || "Pemain";
   if (p.action === "top") return { ok: true, top: leaderboard(id) };
   if (p.action === "profile_get") return profileGet(id);
+  if (p.action === "google_info") return { ok: true, ready: true };
   if (/^account_/.test(p.action)) return account(p, id);
   if (/^(profile_save|friends|friend_add|friend_accept|friend_remove|view)$/.test(p.action)) return social(p, id, name);
   var pid = /^[A-Z2-9]{8}$/.test(p.code) ? p.code : ""; // ID teman, boleh dilihat lawan
@@ -237,13 +239,34 @@ function checkPassword(store, user, password) {
   return a;
 }
 
-// tiket dari pusat login (login/Login.gs): "sub.kedaluwarsa.tandaTangan"
-function googleUser(ticket) {
-  var part = String(ticket || "").split(".");
-  var body = part[0] + "." + part[1];
-  if (part.length !== 3 || !/^\d{5,30}$/.test(part[0]) || Number(part[1]) < Date.now() / 1000 ||
-    Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, LOGIN_SECRET)) !== part[2]) fail("ticket");
-  return "g:" + part[0]; // ":" tidak boleh di nama pengguna biasa, jadi tidak bisa ditebak lewat sandi
+// ---------- masuk dengan Google (cara yang sama dengan Momo Games dan Nusapoli) ----------
+var GOOGLE_CLIENT_ID = "869262897046-2p1i8s88tgmeec64r79dd0heo50vn7kj.apps.googleusercontent.com";
+
+// Jalankan SEKALI dari editor sebelum kode ini diterbitkan: memberi izin menghubungi Google.
+function izinkanGoogle() {
+  UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=x", { muteHttpExceptions: true });
+  Logger.log("Izin aktif.");
+}
+
+function sha256(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text)
+    .map(function (b) { return ("0" + (b & 255).toString(16)).slice(-2); }).join("");
+}
+
+// periksa token Google, simpan 5 menit di bawah sidik rahasia milik game
+function googlePut(p) {
+  if (!/^[0-9a-f]{64}$/.test(p.n || "") || String(p.idt || "").length > 4000) fail("data");
+  var cache = CacheService.getScriptCache();
+  var minute = "gp_" + Math.floor(Date.now() / 60000);
+  var count = Number(cache.get(minute)) || 0;
+  if (count >= 60) fail("wait");
+  cache.put(minute, String(count + 1), 90);
+  var res = UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(p.idt), { muteHttpExceptions: true });
+  var t = res.getResponseCode() === 200 ? JSON.parse(res.getContentText()) : {};
+  if (t.aud !== GOOGLE_CLIENT_ID || ["accounts.google.com", "https://accounts.google.com"].indexOf(t.iss) < 0 ||
+    t.nonce !== p.n || !/^\d+$/.test(t.sub || "") || Number(t.exp) * 1000 < Date.now()) fail("ticket");
+  cache.put("g_" + p.n, t.sub, 300);
+  return { ok: true };
 }
 
 function account(p, id) {
@@ -253,7 +276,14 @@ function account(p, id) {
   var me = readPlayer(store, id);
 
   if (p.action === "account_google") {
-    var key = googleUser(p.ticket);
+    var secret = String(p.s || "");
+    if (!/^[0-9a-f]{32}$/.test(secret)) fail("ticket");
+    var cache = CacheService.getScriptCache();
+    var slot = "g_" + sha256(secret);
+    var google = cache.get(slot);
+    if (!google) return { ok: true, pending: true }; // halaman login belum selesai
+    cache.put(slot, "", 1); // sekali pakai
+    var key = "g:" + google; // ":" tidak boleh di nama pengguna biasa, jadi tidak bisa ditebak lewat sandi
     var linked = store.getProperty("u:" + key);
     if (linked) {
       var other = JSON.parse(linked).id;

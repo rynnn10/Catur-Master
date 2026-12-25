@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin"><title>Masuk dengan Google</title>
+<style>body{font:16px/1.6 sans-serif;background:#181c28;color:#fff;text-align:center;margin:0;padding:2em 1em}
+#kode{font:bold 40px monospace;color:#ffd66b;letter-spacing:6px}#tombol{display:flex;justify-content:center;margin:1.5em 0}</style>
+<body>
+<h2 id="judul">Masuk dengan Google</h2>
+<p>Cocokkan kode ini dengan yang tampil di game:</p><div id="kode">....</div>
+<p>Lanjutkan hanya bila <b>kamu sendiri</b> yang menekan tombol di game dan kodenya sama.</p>
+<div id="tombol"></div>
+<p id="pesan"></p>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+// Daftar tetap: halaman ini hanya mengirim token ke server game milik sendiri. Game baru: tambah satu baris.
+const GAMES = {
+  catur: ['Catur Master', 'https://script.google.com/macros/s/AKfycbxFNRL-oMHpCDSAK3aWQkY_JLANI0HGrvvZRHn4JUxtXveF5GMCw2tMITzc0x5sYNvQGg/exec']
+};
+// Client ID yang sama dengan Momo Games (proyek Google Cloud "Roda Siklus Kebun", origin rynnn10.github.io)
+const CLIENT_ID = '869262897046-2p1i8s88tgmeec64r79dd0heo50vn7kj.apps.googleusercontent.com';
+const q = new URLSearchParams(location.hash.slice(1)), game = GAMES[q.get('game')], n = q.get('n') || '';
+const pesan = t => document.getElementById('pesan').textContent = t;
+window.addEventListener('load', () => {
+  if (!game || !/^[0-9a-f]{64}$/.test(n)) return pesan('Buka halaman ini lewat tombol "Masuk dengan Google" di game.');
+  document.getElementById('judul').textContent = game[0] + ': Masuk dengan Google';
+  document.getElementById('kode').textContent = n.slice(0, 4).toUpperCase();
+  if (!window.google) return pesan('Login Google tidak termuat. Periksa internet lalu muat ulang.');
+  google.accounts.id.initialize({ client_id: CLIENT_ID, nonce: n, callback: async r => {
+    pesan('Memeriksa...');
+    try {
+      // isian formulir biasa: permintaan sederhana, Apps Script tidak menerima preflight
+      const res = await (await fetch(game[1], { method: 'POST', body: new URLSearchParams({ action: 'google_put', n, idt: r.credential }) })).json();
+      pesan(res.ok ? 'Berhasil. Kembali ke game.' : 'Gagal: ' + res.error);
+      if (res.ok) document.getElementById('tombol').remove();
+    } catch (e) { pesan('Server tidak bisa dihubungi, coba lagi.'); }
+  } });
+  google.accounts.id.renderButton(document.getElementById('tombol'), { theme: 'filled_blue', size: 'large', text: 'signin_with' });
+});
+</script>
+</body></html>

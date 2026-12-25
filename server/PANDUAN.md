@@ -25,3 +25,8 @@ Hapus `server/.clasp.json` dan kosongkan `android/res/raw/server.txt`, lalu:
     git checkout appsscript.json && cd .. && sh server/pasang.sh
 
 Salin ID deployment yang tampil menjadi `https://script.google.com/macros/s/ID/exec` ke `server.txt`.
+
+## Masuk dengan Google
+
+Cara yang sama dengan Momo Games dan Nusapoli: `godot/google_login.gd`, `godot/google.html` (ikut terbit bersama versi web), dan `googlePut`/`account_google` di `Code.gs`. Client ID memakai milik Momo (origin `rynnn10.github.io`).
+Sekali sebelum menerbitkan kode server ini: `clasp push`, jalankan `izinkanGoogle` di editor, baru `sh server/pasang.sh`. Menerbitkan tanpa izin membuat seluruh server gagal.

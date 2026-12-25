@@ -6,7 +6,7 @@ const SYNCED := ["nama", "avatar", "negara", "provinsi", "kode_provinsi", "kota"
 const PRIVACY := "https://rynnn10.github.io/Catur-Master/privasi.html"
 
 var game # main.gd
-var google := GoogleLogin.new()
+var _google_secret := ""
 var applying := false # sedang menulis data dari server: jangan dianggap perubahan baru
 
 
@@ -28,10 +28,6 @@ static func explain(code: String) -> String:
 			return UI.s("Nama pengguna atau sandi salah.", "Wrong username or password.")
 		"wait":
 			return UI.s("Terlalu banyak percobaan. Tunggu 15 menit.", "Too many attempts. Wait 15 minutes.")
-		"kode":
-			return UI.s("Kode salah. Lihat lagi halaman Google tadi.", "Wrong code. Check the Google page again.")
-		"expired":
-			return UI.s("Belum masuk di halaman Google, atau sudah lebih dari 10 menit.", "Not signed in on the Google page yet, or more than 10 minutes passed.")
 		"ticket":
 			return UI.s("Login Google tidak sah. Ulangi.", "Google sign-in was rejected. Try again.")
 		"network":
@@ -90,52 +86,62 @@ func sync(done := Callable()) -> void:
 			done.call(error))
 
 
-func _ready() -> void:
-	add_child(google)
-
-
-# tombol Google hanya muncul kalau pusat login sudah disiapkan
+# tombol Google hanya muncul kalau server sudah menyediakannya
 func _google_button(parent: Node, text: String) -> void:
 	var holder := UI.column(parent, 0)
-	google.ready_check(func(ready: bool):
-		if ready and is_instance_valid(holder):
+	game.online.api("google_info", {}, func(reply):
+		if reply.get("ready", false) and is_instance_valid(holder):
 			_button(holder, text, Color("1a73e8"), _google_start))
 
 
 func _google_start() -> void:
-	google.open_page()
+	_google_secret = GoogleLogin.secret()
 	var p := GamePopup.new("Google", "globe", Color("1a73e8"))
 	p.instant = true
-	p.message(UI.s("Pilih akun Google di halaman yang terbuka, lalu ketik kode 6 angka yang tampil di sana.", "Pick your Google account on the page that opened, then type the 6-digit code shown there."))
-	var field: LineEdit = game.online._field(UI.s("Kode 6 angka", "6-digit code"), "", 6)
-	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	p.body.add_child(field)
-	p.add_button(UI.s("Lanjutkan", "Continue"), UI.GREEN, func():
-		game.hint(UI.s("Memeriksa kode…", "Checking the code…"))
-		google.claim(field.text.strip_edges(), func(reply):
-			if reply.get("ok", false):
-				_google_finish(str(reply.ticket))
-			else:
-				game.hint(explain(str(reply.get("error", "network"))))))
-	p.button(UI.s("Buka halaman lagi", "Open the page again"), UI.SKY, _google_start)
+	p.message(UI.s("Masuk di halaman yang terbuka. Cocokkan kodenya:", "Sign in on the page that opened. Check that the code matches:"))
+	UI.shiny(p.body, GoogleLogin.match_code(_google_secret), 40)
+	p.message(UI.s("Menunggu… kembali ke sini sesudah berhasil.", "Waiting… come back here when done."))
+	var url := GoogleLogin.url(_google_secret)
+	p.button(UI.s("Buka halaman lagi", "Open the page again"), UI.SKY, func():
+		OS.shell_open(url)
+		_google_popup(p))
 	p.button(UI.s("Batal", "Cancel"), UI.GREY, open)
-	game.show_popup(p)
+	_google_popup(p)
+	OS.shell_open(url)
+	_google_wait(_google_secret, p)
 
 
-func _google_finish(ticket: String) -> void:
-	game.online.api("account_google", {"ticket": ticket}, func(reply):
-		if not reply.get("ok", false):
-			game.hint(explain(str(reply.get("error", "network"))))
+func _google_popup(p: GamePopup) -> void:
+	if not p.is_inside_tree():
+		game.show_popup(p)
+
+
+# tanya server tiap 3 detik selama popup ini masih terbuka (paling lama 5 menit)
+func _google_wait(secret: String, p: GamePopup) -> void:
+	for i in 100:
+		await get_tree().create_timer(3.0).timeout
+		if not is_instance_valid(p) or secret != _google_secret:
 			return
-		var fresh: bool = reply.get("fresh", false)
-		if fresh: # akun Google ini sudah punya data: perangkat ini memakai data itu
-			_forget()
-			game.set_pref("pemain", str(reply.id))
-		else:
-			game.set_pref("foto_kirim", true)
-		game.set_pref("akun", str(reply.user))
-		game.set_pref("akun_t", 0 if fresh else int(Time.get_unix_time_from_system()))
-		_animate(not fresh))
+		game.online.api("account_google", {"s": secret}, func(reply):
+			if secret != _google_secret or reply.get("pending", false) or reply.get("error") == "network":
+				return
+			_google_secret = ""
+			_google_finish(reply))
+
+
+func _google_finish(reply: Dictionary) -> void:
+	if not reply.get("ok", false):
+		game.hint(explain(str(reply.get("error", "network"))))
+		return
+	var fresh: bool = reply.get("fresh", false)
+	if fresh: # akun Google ini sudah punya data: perangkat ini memakai data itu
+		_forget()
+		game.set_pref("pemain", str(reply.id))
+	else:
+		game.set_pref("foto_kirim", true)
+	game.set_pref("akun", str(reply.user))
+	game.set_pref("akun_t", 0 if fresh else int(Time.get_unix_time_from_system()))
+	_animate(not fresh)
 
 
 func open() -> void:
