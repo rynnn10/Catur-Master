@@ -22,6 +22,8 @@ function loadServer() {
       computeDigest: (name, text) => [...require("crypto").createHash(name).update(text).digest()],
       base64Encode: (bytes) => Buffer.from(bytes).toString("base64"),
       getUuid: () => require("crypto").randomUUID(),
+      computeHmacSha256Signature: (text, key) => [...require("crypto").createHmac("sha256", key).update(text).digest()],
+      base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString("base64url"),
     },
     ContentService: {
       MimeType: { JSON: "json" },
@@ -30,6 +32,7 @@ function loadServer() {
   });
   for (const file of ["rules.js", "server/Code.gs"])
     vm.runInContext(fs.readFileSync(__dirname + "/" + file, "utf8"), context, { filename: file });
+  context.LOGIN_SECRET = "rahasia-tes";
   return { context, cache };
 }
 module.exports = loadServer;
@@ -161,7 +164,21 @@ assert.deepStrictEqual(call({ action: "top", id: D }).top.map((p) => p.n).sort()
   for (let i = 0; i < 5; i++) assert.strictEqual(call({ action: "account_login", id: W, ...login, pass: "salahsalah" }).error, "login");
   assert.strictEqual(call({ action: "account_login", id: W, ...login }).error, "wait");
   cache.delete("x:riyan.1");
+  // Google: menempel ke akun yang ada, lalu masuk dari perangkat lain
+  const ticket = (sub, exp = Math.floor(Date.now() / 1000) + 60) => sub + "." + exp + "." +
+    require("crypto").createHmac("sha256", "rahasia-tes").update(sub + "." + exp).digest("base64url");
+  assert.strictEqual(call({ action: "account_google", id: W, ticket: ticket("123456789").slice(0, -2) + "xx" }).error, "ticket");
+  assert.strictEqual(call({ action: "account_google", id: W, ticket: ticket("123456789", 1) }).error, "ticket");
+  const link = call({ action: "account_google", id: H, ticket: ticket("123456789") });
+  assert.deepStrictEqual([link.user, link.fresh], ["riyan.1", false]);
+  const second = call({ action: "account_google", id: W, ticket: ticket("123456789") });
+  assert.deepStrictEqual([second.id, second.user, second.fresh], [H, "riyan.1", true]);
+  const only = call({ action: "account_google", id: W, ticket: ticket("555555555") });
+  assert.strictEqual(only.user, "g:555555555");
+  assert.strictEqual(call({ action: "account_sync", id: W, data: "{}" }).ok, true);
+  assert.strictEqual(call({ action: "account_delete", id: W, user: only.user }).ok, true);
   assert.strictEqual(call({ action: "account_delete", id: H, ...login }).ok, true);
+  assert.strictEqual(call({ action: "account_google", id: "z".repeat(20), ticket: ticket("123456789") }).id, "z".repeat(20));
   assert.strictEqual(call({ action: "account_login", id: W, ...login }).error, "login");
 }
 

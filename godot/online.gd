@@ -105,7 +105,7 @@ func api(action: String, params: Dictionary, done: Callable, tries := 3) -> void
 	var parts := PackedStringArray()
 	for key in query:
 		parts.append(key + "=" + str(query[key]).uri_encode())
-	var post := params.has("foto") or params.has("pass") or params.has("data") # terlalu panjang, atau sandi: jangan di alamat
+	var post := params.has("foto") or params.has("pass") or params.has("data") or params.has("ticket") # terlalu panjang, atau sandi: jangan di alamat
 	var finish := func(reply):
 		if reply is Dictionary:
 			done.call(reply)

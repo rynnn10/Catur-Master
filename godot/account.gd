@@ -1,10 +1,12 @@
 extends Node
 # Akun: nama pengguna + sandi di server, supaya data yang sama bisa dipakai di APK, web, dan HP lain.
 
+const GoogleLogin := preload("res://google_login.gd")
 const SYNCED := ["nama", "avatar", "negara", "provinsi", "kode_provinsi", "kota", "theme", "karakter", "stat"]
 const PRIVACY := "https://rynnn10.github.io/Catur-Master/privasi.html"
 
 var game # main.gd
+var google := GoogleLogin.new()
 var applying := false # sedang menulis data dari server: jangan dianggap perubahan baru
 
 
@@ -26,6 +28,12 @@ static func explain(code: String) -> String:
 			return UI.s("Nama pengguna atau sandi salah.", "Wrong username or password.")
 		"wait":
 			return UI.s("Terlalu banyak percobaan. Tunggu 15 menit.", "Too many attempts. Wait 15 minutes.")
+		"kode":
+			return UI.s("Kode salah. Lihat lagi halaman Google tadi.", "Wrong code. Check the Google page again.")
+		"expired":
+			return UI.s("Belum masuk di halaman Google, atau sudah lebih dari 10 menit.", "Not signed in on the Google page yet, or more than 10 minutes passed.")
+		"ticket":
+			return UI.s("Login Google tidak sah. Ulangi.", "Google sign-in was rejected. Try again.")
 		"network":
 			return UI.s("Server tidak bisa dihubungi. Periksa internet.", "Cannot reach the server. Check your internet.")
 	return UI.s("Server menolak: ", "Server refused: ") + code
@@ -82,11 +90,60 @@ func sync(done := Callable()) -> void:
 			done.call(error))
 
 
+func _ready() -> void:
+	add_child(google)
+
+
+# tombol Google hanya muncul kalau pusat login sudah disiapkan
+func _google_button(parent: Node, text: String) -> void:
+	var holder := UI.column(parent, 0)
+	google.ready_check(func(ready: bool):
+		if ready and is_instance_valid(holder):
+			_button(holder, text, Color("1a73e8"), _google_start))
+
+
+func _google_start() -> void:
+	google.open_page()
+	var p := GamePopup.new("Google", "globe", Color("1a73e8"))
+	p.instant = true
+	p.message(UI.s("Pilih akun Google di halaman yang terbuka, lalu ketik kode 6 angka yang tampil di sana.", "Pick your Google account on the page that opened, then type the 6-digit code shown there."))
+	var field: LineEdit = game.online._field(UI.s("Kode 6 angka", "6-digit code"), "", 6)
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.body.add_child(field)
+	p.add_button(UI.s("Lanjutkan", "Continue"), UI.GREEN, func():
+		game.hint(UI.s("Memeriksa kode…", "Checking the code…"))
+		google.claim(field.text.strip_edges(), func(reply):
+			if reply.get("ok", false):
+				_google_finish(str(reply.ticket))
+			else:
+				game.hint(explain(str(reply.get("error", "network"))))))
+	p.button(UI.s("Buka halaman lagi", "Open the page again"), UI.SKY, _google_start)
+	p.button(UI.s("Batal", "Cancel"), UI.GREY, open)
+	game.show_popup(p)
+
+
+func _google_finish(ticket: String) -> void:
+	game.online.api("account_google", {"ticket": ticket}, func(reply):
+		if not reply.get("ok", false):
+			game.hint(explain(str(reply.get("error", "network"))))
+			return
+		var fresh: bool = reply.get("fresh", false)
+		if fresh: # akun Google ini sudah punya data: perangkat ini memakai data itu
+			_forget()
+			game.set_pref("pemain", str(reply.id))
+		else:
+			game.set_pref("foto_kirim", true)
+		game.set_pref("akun", str(reply.user))
+		game.set_pref("akun_t", 0 if fresh else int(Time.get_unix_time_from_system()))
+		_animate(not fresh))
+
+
 func open() -> void:
 	var p := GamePopup.new(UI.s("Akun", "Account"), "users", UI.TEAL)
 	p.instant = is_instance_valid(game.popup)
 	if user() == "":
 		UI.label(p.body, UI.s("Cadangkan data permainan lalu buka di APK, web, atau HP lain: profil, pencapaian, skor, dan teman.", "Back up your data and use it in the app, on the web or another phone: profile, achievements, score and friends."), 13, UI.TEXT)
+		_google_button(p.body, UI.s("Masuk dengan Google", "Sign in with Google"))
 		var name: LineEdit = game.online._field(UI.s("Nama pengguna", "Username"), "", 20)
 		var password: LineEdit = game.online._field(UI.s("Sandi (min. 8)", "Password (min. 8)"), "", 64)
 		password.secret = true
@@ -97,9 +154,11 @@ func open() -> void:
 		UI.label(p.body, UI.s("Masuk akan memakai data akun di HP ini. Sandi yang lupa tidak bisa dikembalikan.", "Signing in uses the account's data on this device. A forgotten password cannot be recovered."), 12, UI.GOLD)
 	else:
 		var box := UI.section(p.body, "check", UI.s("Masuk sebagai", "Signed in as"), UI.GREEN)
-		UI.shiny(box, user(), 26)
+		UI.shiny(box, UI.s("Akun Google", "Google account") if user().begins_with("g:") else user(), 26)
 		UI.label(box, UI.s("Data disamakan otomatis antar perangkat.", "Your data is synced across devices automatically."), 12, UI.TEXT)
 		_button(p.body, UI.s("Sinkronkan sekarang", "Sync now"), UI.GREEN, func(): _animate(true))
+		if not user().begins_with("g:"):
+			_google_button(p.body, UI.s("Sambungkan ke Google", "Link to Google"))
 		_button(p.body, UI.s("Keluar", "Sign out"), UI.GREY, _sign_out)
 		_button(p.body, UI.s("Hapus akun", "Delete account"), UI.RED, _delete)
 	_button(p.body, UI.s("Kode cadangan lama", "Old backup code"), UI.PURPLE, game.friends._backup)
@@ -192,6 +251,7 @@ func _delete() -> void:
 	p.message(UI.s("Akun, skor, dan daftar teman dihapus dari server. Tidak bisa dibatalkan.", "Your account, score and friends are removed from the server. This cannot be undone."))
 	var password: LineEdit = game.online._field(UI.s("Ketik sandi untuk menghapus", "Type your password to delete"), "", 64)
 	password.secret = true
+	password.visible = not user().begins_with("g:") # akun Google saja: tidak punya sandi
 	p.body.add_child(password)
 	p.add_button(UI.s("Hapus permanen", "Delete permanently"), UI.RED, func():
 		game.online.api("account_delete", {"user": user(), "pass": password.text}, func(reply):

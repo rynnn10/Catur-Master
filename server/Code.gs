@@ -237,11 +237,35 @@ function checkPassword(store, user, password) {
   return a;
 }
 
+// tiket dari pusat login (login/Login.gs): "sub.kedaluwarsa.tandaTangan"
+function googleUser(ticket) {
+  var part = String(ticket || "").split(".");
+  var body = part[0] + "." + part[1];
+  if (part.length !== 3 || !/^\d{5,30}$/.test(part[0]) || Number(part[1]) < Date.now() / 1000 ||
+    Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, LOGIN_SECRET)) !== part[2]) fail("ticket");
+  return "g:" + part[0]; // ":" tidak boleh di nama pengguna biasa, jadi tidak bisa ditebak lewat sandi
+}
+
 function account(p, id) {
   var store = PropertiesService.getScriptProperties();
   var user = String(p.user || "").toLowerCase();
   var password = String(p.pass || "");
   var me = readPlayer(store, id);
+
+  if (p.action === "account_google") {
+    var key = googleUser(p.ticket);
+    var linked = store.getProperty("u:" + key);
+    if (linked) {
+      var other = JSON.parse(linked).id;
+      return { ok: true, id: other, user: readPlayer(store, other).u, fresh: other !== id };
+    }
+    // Google baru: menempel ke akun perangkat ini (sudah punya sandi atau belum)
+    store.setProperty("u:" + key, JSON.stringify({ id: id }));
+    me.google = key;
+    me.u = me.u || key;
+    writePlayer(store, id, me);
+    return { ok: true, id: id, user: me.u, fresh: false };
+  }
 
   if (p.action === "account_register" || p.action === "account_login") {
     if (!/^[a-z0-9_.]{3,20}$/.test(user)) fail("user");
@@ -261,7 +285,8 @@ function account(p, id) {
 
   if (p.action === "account_delete") {
     if (!me.u || me.u !== user) fail("login");
-    checkPassword(store, user, password);
+    // akun yang hanya Google tidak punya sandi: perangkat yang sedang masuk cukup
+    if (user.indexOf("g:") !== 0) checkPassword(store, user, password);
     (me.f.concat(me.r)).forEach(function (code) {
       var other = store.getProperty("c:" + code);
       if (!other) return;
@@ -270,7 +295,7 @@ function account(p, id) {
       them.r = drop(them.r, me.c);
       writePlayer(store, other, them);
     });
-    ["u:" + user, "p:" + id, "c:" + me.c, "f:" + me.c].forEach(function (k) { store.deleteProperty(k); });
+    ["u:" + user, "u:" + me.google, "p:" + id, "c:" + me.c, "f:" + me.c].forEach(function (k) { store.deleteProperty(k); });
     return { ok: true };
   }
 

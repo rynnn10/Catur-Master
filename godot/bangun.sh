@@ -11,7 +11,8 @@ rm godot/audio/gerak.mp3
 cp assets/icon-512.png godot/icon.png
 cp android/res/raw/server.txt godot/data/
 cp android/firebase.txt godot/data/ 2>/dev/null || true # opsional: pengantar kilat mabar
-"$GODOT" --headless --path godot --import >/dev/null 2>&1
+"$GODOT" --headless --path godot --import >godot/build/impor.log 2>&1
+if grep "SCRIPT ERROR" godot/build/impor.log; then exit 1; fi # tes aturan tidak memuat skrip layar
 [ "$1" = siapkan ] && exit 0
 "$GODOT" --headless --path godot --script tests.gd | tee godot/build/tes.log
 grep -q "^GAGAL: 0" godot/build/tes.log
