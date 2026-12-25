@@ -21,6 +21,10 @@ Hati-hati:
 
 `bangun.sh` juga mengekspor `godot/build/web` (perlu template ekspor web Godot), `rilis.ps1` menimpanya ke cabang `gh-pages`. Yang tidak ada di browser dijaga `OS.has_feature("web")`.
 
+## Versi Play Store
+
+`bangun.sh` juga membuat `CaturMaster-PlayStore-v<versi>.aab` di folder utama (hanya bila `android/play.keystore` ada; unggah ke Play Console dilakukan pemilik). Fitur `play`: tanpa donasi, update sendiri, dan izin pasang APK. Jangan commit `android/play.keystore*`. `rilis.ps1 -TanpaHP` bila tidak ingin memasang ke HP.
+
 ## Godot (`godot/`)
 
 - Pertama kali setelah clone: `sh godot/bangun.sh siapkan`. Main: `godot/MAIN.bat` (editor: `MAIN.bat -e`).

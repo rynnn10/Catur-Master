@@ -58,5 +58,19 @@ rm -rf godot/build/web
 mkdir -p godot/build/web
 "$GODOT" --headless --path godot --export-release Web build/web/index.html
 test -f godot/build/web/index.pck
+cp godot/privasi.html godot/build/web/
 touch godot/build/web/.nojekyll
 echo "Web jadi: godot/build/web (v$NAME)"
+
+# Play Store: hanya di laptop yang punya kunci unggah
+if [ -f android/play.keystore ]; then
+  export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$(cygpath -m "$PWD/android/play.keystore" 2>/dev/null || echo "$PWD/android/play.keystore")"
+  export GODOT_ANDROID_KEYSTORE_RELEASE_USER=upload
+  export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(cat android/play.keystore.sandi)"
+  rm -f godot/build/CaturMaster-PlayStore.aab
+  "$GODOT" --headless --path godot --install-android-build-template --export-release Play build/CaturMaster-PlayStore.aab
+  test -f godot/build/CaturMaster-PlayStore.aab
+  rm -f CaturMaster-PlayStore-v*.aab
+  cp godot/build/CaturMaster-PlayStore.aab "CaturMaster-PlayStore-v$NAME.aab"
+  echo "Play jadi: CaturMaster-PlayStore-v$NAME.aab"
+fi

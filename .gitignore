@@ -7,3 +7,7 @@ server/Rules.js
 video/
 android/firebase.txt
 godot/data/firebase.txt
+*.aab
+android/play.keystore
+android/play.keystore.sandi
+godot/android/

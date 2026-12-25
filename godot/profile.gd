@@ -178,7 +178,10 @@ func open(instant := false) -> void:
 	_row_button(area, UI.s("Gunakan lokasi saat ini", "Use my current location"), UI.ORANGE, _locate)
 
 	_row_button(p.body, UI.s("Pencapaian", "Achievements"), UI.AMBER, achievements)
-	p.button(UI.s("Selesai", "Done"), UI.GREEN, game.friends.sync)
+	_row_button(p.body, UI.s("Akun: cadangkan & pulihkan", "Account: back up & restore"), UI.TEAL, game.account.open)
+	p.button(UI.s("Selesai", "Done"), UI.GREEN, func():
+		game.friends.sync()
+		game.account.sync())
 	game.show_popup(p)
 
 

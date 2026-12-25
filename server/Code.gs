@@ -41,6 +41,7 @@ function route(p) {
   var name = clean(p.name, 16) || "Pemain";
   if (p.action === "top") return { ok: true, top: leaderboard(id) };
   if (p.action === "profile_get") return profileGet(id);
+  if (/^account_/.test(p.action)) return account(p, id);
   if (/^(profile_save|friends|friend_add|friend_accept|friend_remove|view)$/.test(p.action)) return social(p, id, name);
   var pid = /^[A-Z2-9]{8}$/.test(p.code) ? p.code : ""; // ID teman, boleh dilihat lawan
   var character = Math.max(0, Math.min(4, Math.floor(Number(p.char)) || 0));
@@ -146,7 +147,7 @@ function social(p, id, name) {
     me.g = clean(p.negara, 2);
     me.v = clean(p.provinsi, 40);
     me.k = clean(p.kota, 40);
-    me.st = clean(p.stat, 300);
+    me.st = maxStats(me.st, p.stat);
   }
   if (p.foto !== undefined && /^[A-Za-z0-9+\/=]{1,8000}$/.test(p.foto)) {
     try {
@@ -192,6 +193,111 @@ function social(p, id, name) {
     return { ok: true, code: me.c, profile: profile, friend: me.f.indexOf(seen) >= 0, pending: theirs.r.indexOf(me.c) >= 0 };
   }
   return { ok: true, code: me.c, friends: me.f.map(function (c) { return card(c); }), requests: me.r.map(function (c) { return card(c); }) };
+}
+
+// gabungan dua statistik {kunci: angka}; diambil yang terbesar
+function maxStats(a, b) {
+  var out = {};
+  [a, b].forEach(function (text) {
+    var stats;
+    try { stats = JSON.parse(text || "{}"); } catch (err) { return; }
+    Object.keys(stats || {}).slice(0, 30).forEach(function (k) {
+      var n = Math.floor(Number(stats[k]));
+      if (n > 0) out[k.slice(0, 20)] = Math.max(out[k.slice(0, 20)] || 0, n);
+    });
+  });
+  return JSON.stringify(out);
+}
+
+// ---------- akun: masuk dari perangkat mana pun ----------
+// u:<username> = {s: garam, h: hash sandi, id: id rahasia pemain}. Data akun menempel di p:<id>.
+
+var MAX_TRIES = 5, LOCK_SECONDS = 900;
+
+function hashPassword(salt, password) {
+  var bytes = salt + "|" + password;
+  // ponytail: 200 putaran; Apps Script lambat, penahan utamanya batas percobaan di bawah
+  for (var i = 0; i < 200; i++) {
+    bytes = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes + salt));
+  }
+  return bytes;
+}
+
+function checkPassword(store, user, password) {
+  var cache = CacheService.getScriptCache();
+  var tries = Number(cache.get("x:" + user)) || 0;
+  if (tries >= MAX_TRIES) fail("wait");
+  var saved = store.getProperty("u:" + user);
+  var a = saved ? JSON.parse(saved) : null;
+  if (!a || hashPassword(a.s, password) !== a.h) {
+    cache.put("x:" + user, String(tries + 1), LOCK_SECONDS);
+    fail("login");
+  }
+  cache.put("x:" + user, "0", LOCK_SECONDS);
+  return a;
+}
+
+function account(p, id) {
+  var store = PropertiesService.getScriptProperties();
+  var user = String(p.user || "").toLowerCase();
+  var password = String(p.pass || "");
+  var me = readPlayer(store, id);
+
+  if (p.action === "account_register" || p.action === "account_login") {
+    if (!/^[a-z0-9_.]{3,20}$/.test(user)) fail("user");
+    if (password.length < 8 || password.length > 64) fail("short");
+    if (p.action === "account_login") {
+      var found = checkPassword(store, user, password);
+      return { ok: true, id: found.id, user: user };
+    }
+    if (store.getProperty("u:" + user)) fail("taken");
+    if (me.u) fail("linked");
+    var salt = Utilities.getUuid();
+    store.setProperty("u:" + user, JSON.stringify({ s: salt, h: hashPassword(salt, password), id: id }));
+    me.u = user;
+    writePlayer(store, id, me);
+    return { ok: true, id: id, user: user };
+  }
+
+  if (p.action === "account_delete") {
+    if (!me.u || me.u !== user) fail("login");
+    checkPassword(store, user, password);
+    (me.f.concat(me.r)).forEach(function (code) {
+      var other = store.getProperty("c:" + code);
+      if (!other) return;
+      var them = readPlayer(store, other);
+      them.f = drop(them.f, me.c);
+      them.r = drop(them.r, me.c);
+      writePlayer(store, other, them);
+    });
+    ["u:" + user, "p:" + id, "c:" + me.c, "f:" + me.c].forEach(function (k) { store.deleteProperty(k); });
+    return { ok: true };
+  }
+
+  // account_sync: yang lebih baru diubah (t) menang, statistik digabung
+  if (p.action !== "account_sync" || !me.u) fail("login");
+  var sent;
+  try { sent = JSON.parse(String(p.data || "{}").slice(0, 2000)); } catch (err) { fail("data"); }
+  var saved = me.acc || { t: 0 };
+  var t = Math.floor(Number(sent.t)) || 0;
+  var newer = t > saved.t;
+  var out = { t: newer ? t : saved.t };
+  [["nama", 16], ["negara", 2], ["provinsi", 40], ["kode_provinsi", 10], ["kota", 40]].forEach(function (f) {
+    var value = newer && sent[f[0]] !== undefined ? clean(sent[f[0]], f[1]) : saved[f[0]];
+    if (value !== undefined) out[f[0]] = value;
+  });
+  [["avatar", -1, 17], ["theme", 0, 99], ["karakter", 0, 4]].forEach(function (f) {
+    var value = newer && sent[f[0]] !== undefined ? Math.max(f[1], Math.min(f[2], Math.floor(Number(sent[f[0]])) || 0)) : saved[f[0]];
+    if (value !== undefined) out[f[0]] = value;
+  });
+  out.stat = JSON.parse(maxStats(maxStats(JSON.stringify(saved.stat || {}), me.st), JSON.stringify(sent.stat || {})));
+  me.acc = out;
+  me.st = JSON.stringify(out.stat);
+  if (out.nama) me.n = out.nama;
+  writePlayer(store, id, me);
+  var reply = { ok: true, data: out, code: me.c || "" };
+  if (out.avatar === -1 && me.c) reply.foto = store.getProperty("f:" + me.c) || "";
+  return reply;
 }
 
 function profileGet(id) {

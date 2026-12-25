@@ -442,6 +442,61 @@ class Flight extends Control:
 			draw_circle(c + dir * (26 + far * 26), 3.0 * (1.0 - far), UI.GOLD)
 
 
+# Cadangkan (ke awan) atau pulihkan (ke HP): titik data mengalir, lalu centang atau silang.
+class Cloud extends Control:
+	var up := true
+	var t := 0.0
+	var done := -1.0 # >= 0 sejak selesai
+	var good := true
+
+	func _init(upload: bool) -> void:
+		up = upload
+		custom_minimum_size.y = 150
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func finish(ok: bool) -> void:
+		good = ok
+		done = 0.0
+
+	func _process(delta: float) -> void:
+		t += delta
+		if done >= 0.0:
+			done += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var bob := Vector2(0, sin(t * 3) * 3)
+		var phone := Vector2(size.x * 0.18, size.y * 0.55)
+		var cloud := Vector2(size.x * 0.78, size.y * 0.45) + bob
+		draw_rect(Rect2(phone - Vector2(21, 36), Vector2(42, 72)), Color("fff7e0"))
+		draw_rect(Rect2(phone - Vector2(16, 29), Vector2(32, 52)), Color("2a2760"))
+		draw_circle(phone + Vector2(0, 30), 3.5, Color("2a2760"))
+		for part in [[-24.0, 6.0, 18.0], [0.0, -8.0, 26.0], [26.0, 5.0, 19.0], [0.0, 12.0, 17.0]]:
+			draw_circle(cloud + Vector2(part[0], part[1]), part[2], Color("8ee3ff"))
+		var from := phone + Vector2(28, 0)
+		var to := cloud - Vector2(48, 0)
+		if not up:
+			var swap := from
+			from = to
+			to = swap
+		if done < 0.0:
+			for i in 6:
+				var u := fmod(t * 0.7 + i / 6.0, 1.0)
+				var at := from.lerp(to, u) - Vector2(0, sin(PI * u) * 36)
+				draw_circle(at, 3.0 + 3.5 * sin(PI * u), UI.GOLD)
+			return
+		var pop := minf(1.0, done * 4.0)
+		var c := size / 2
+		draw_circle(c, 24 * pop, Color("10b981") if good else Color("e11d48"))
+		var mark := [[Vector2(-11, 0), Vector2(-3, 9), Vector2(12, -8)]] if good else [[Vector2(-9, -9), Vector2(9, 9)], [Vector2(9, -9), Vector2(-9, 9)]]
+		for line in mark:
+			draw_polyline(PackedVector2Array(line.map(func(v): return c + v * pop)), Color.WHITE, 5.0, true)
+		if good:
+			for i in 10:
+				var far := fmod(done * 0.9, 1.0)
+				draw_circle(c + Vector2.from_angle(i * TAU / 10) * (28 + far * 34), 3.5 * (1.0 - far), UI.GOLD)
+
+
 # Pratinjau bergerak untuk panduan: papan kecil yang memainkan satu contoh berulang.
 # pieces: {"c3": 5} (positif putih); steps: tiap langkah daftar [dari, ke, bidak dimakan di petak lain, jadi]
 class Demo extends Control:

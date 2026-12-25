@@ -14,7 +14,14 @@ function loadServer() {
         getProperty: (k) => props.get(k) || null,
         setProperty: (k, v) => props.set(k, v),
         getProperties: () => Object.fromEntries(props),
+        deleteProperty: (k) => props.delete(k),
       }),
+    },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: "sha256" },
+      computeDigest: (name, text) => [...require("crypto").createHash(name).update(text).digest()],
+      base64Encode: (bytes) => Buffer.from(bytes).toString("base64"),
+      getUuid: () => require("crypto").randomUUID(),
     },
     ContentService: {
       MimeType: { JSON: "json" },
@@ -136,4 +143,26 @@ const look = call({ action: "create", id: C, name: "Cici", theme: "3", venue: "2
 const guest = call({ action: "join", id: D, name: "Dina", theme: "1", venue: "0", room: look });
 assert.deepStrictEqual([guest.theme, guest.venue, call({ action: "watch", id: E, room: look }).theme], [3, 2, 3]);
 assert.deepStrictEqual(call({ action: "top", id: D }).top.map((p) => p.n).sort(), ["Ana", "Budi"]);
+// akun: daftar di satu perangkat, masuk di perangkat lain
+{
+  const H = "h".repeat(20), W = "w".repeat(20);
+  const login = { user: "Riyan.1", pass: "rahasia123" };
+  assert.strictEqual(call({ action: "account_register", id: H, ...login, pass: "pendek" }).error, "short");
+  assert.strictEqual(call({ action: "account_register", id: H, ...login }).id, H);
+  assert.strictEqual(call({ action: "account_register", id: W, ...login }).error, "taken");
+  assert.strictEqual(call({ action: "account_login", id: W, ...login }).id, H);
+  assert.strictEqual(call({ action: "account_sync", id: W, data: "{}" }).error, "login");
+  const sync = (data) => call({ action: "account_sync", id: H, data: JSON.stringify(data) }).data;
+  sync({ t: 100, nama: "Riyan", avatar: 3, stat: { menang: 5 } });
+  const other = sync({ t: 0, nama: "Pemain", stat: { menang: 1, seri: 2 } }); // perangkat baru: server menang
+  assert.deepStrictEqual([other.nama, other.avatar, other.stat], ["Riyan", 3, { menang: 5, seri: 2 }]);
+  call({ action: "profile_save", id: H, name: "Riyan", avatar: "3", stat: '{"menang":1}' });
+  assert.strictEqual(sync({ t: 0 }).stat.menang, 5);
+  for (let i = 0; i < 5; i++) assert.strictEqual(call({ action: "account_login", id: W, ...login, pass: "salahsalah" }).error, "login");
+  assert.strictEqual(call({ action: "account_login", id: W, ...login }).error, "wait");
+  cache.delete("x:riyan.1");
+  assert.strictEqual(call({ action: "account_delete", id: H, ...login }).ok, true);
+  assert.strictEqual(call({ action: "account_login", id: W, ...login }).error, "login");
+}
+
 console.log("Server OK");

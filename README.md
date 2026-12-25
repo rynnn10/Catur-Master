@@ -4,7 +4,7 @@ Game catur 3D untuk Android, dibuat dengan **Godot 4.7** dan bahasa **GDScript**
 
 Unduh APK terbaru: https://github.com/rynnn10/Catur-Master/releases/latest/download/CaturMaster.apk
 
-Main di browser (termasuk iPhone): https://rynnn10.github.io/Catur-Master/ . Versinya selalu sama dengan APK. Yang hanya ada di Android: mabar satu WiFi, update dari dalam game, dan kirim file APK. Data profil browser terpisah dari data aplikasi.
+Main di browser (termasuk iPhone): https://rynnn10.github.io/Catur-Master/ . Versinya selalu sama dengan APK. Yang hanya ada di Android: mabar satu WiFi, update dari dalam game, dan kirim file APK. Buat akun di Profil > Akun supaya data yang sama terbuka di aplikasi, web, dan HP lain.
 
 ## Fitur
 

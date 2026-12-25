@@ -11,6 +11,7 @@ const Online := preload("res://online.gd")
 const Update := preload("res://update.gd")
 const Profile := preload("res://profile.gd")
 const Friends := preload("res://friends.gd")
+const Account := preload("res://account.gd")
 const Setup := preload("res://setup.gd")
 const Table := preload("res://table.gd")
 const PAGE := Update.PAGE
@@ -22,6 +23,7 @@ var online: Node
 var updater: Node
 var profile: Node
 var friends: Node
+var account: Node
 var setup: Node
 var board: Node3D
 var layer := CanvasLayer.new()
@@ -119,6 +121,9 @@ func _ready() -> void:
 	setup.game = self
 	add_child(setup)
 	add_child(friends)
+	account = Account.new()
+	account.game = self
+	add_child(account)
 	_build_ui()
 	show_menu()
 	_intro()
@@ -126,7 +131,15 @@ func _ready() -> void:
 		set_pref("seen", Update.version())
 		updater.history()
 	updater.check()
-	friends.check_requests.call_deferred()
+	_sync_then_requests.call_deferred()
+
+
+# data akun diambil dulu, supaya profil lama di perangkat ini tidak menimpa yang baru
+func _sync_then_requests() -> void:
+	if account.user() == "":
+		friends.check_requests()
+	else:
+		account.sync(func(_error): friends.check_requests())
 
 
 # animasi pembuka, lanjutan layar awal Android yang warnanya sama
@@ -151,6 +164,8 @@ func set_pref(key: String, value) -> void:
 			config.erase_section_key("catur", key)
 	else:
 		config.set_value("catur", key, value)
+	if account != null and not account.applying and key in Account.SYNCED:
+		config.set_value("catur", "akun_t", int(Time.get_unix_time_from_system()))
 	config.save(config_path)
 
 
@@ -316,7 +331,8 @@ func _build_menu() -> Control:
 	_nav(navs, "users", UI.s("Teman", "Friends"), UI.SKY, func(): friends.open())
 	_nav(navs, "gear", UI.s("Setelan", "Settings"), UI.PURPLE, func(): show_settings())
 	_nav(navs, "share", UI.s("Bagikan", "Share"), Color("c2410c"), func(): updater.share())
-	_nav(navs, "heart", UI.s("Donasi", "Donate"), UI.PINK, func(): Donasi.popup(self))
+	if not OS.has_feature("play"): # aturan pembayaran Google Play
+		_nav(navs, "heart", UI.s("Donasi", "Donate"), UI.PINK, func(): Donasi.popup(self))
 	_gap(l, 6)
 	UI.label(l, "© Riyan 2025  •  v" + Update.version(), 11, Color(1, 1, 1, 0.6))
 	return l.get_parent()
@@ -1133,6 +1149,7 @@ func sync_online(remote: Array) -> void:
 
 # statistik untuk pencapaian; 2 pemain di satu HP tidak dihitung menang
 func _record(winner: int, mate: bool) -> void:
+	account.sync.call_deferred() # setelah semua pencapaian tercatat
 	profile.add("main")
 	var mine := online_color if mode == ONLINE else player
 	if mode == ONLINE:
@@ -1566,6 +1583,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		back()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and account != null and popup == null:
+		account.sync()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		online.pause(true)
 		sound.music(false)

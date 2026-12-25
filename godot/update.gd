@@ -5,6 +5,7 @@ const REPO := "rynnn10/Catur-Master"
 const DOWNLOADS := "https://github.com/%s/releases/download/" % REPO
 const PAGE := "https://github.com/%s/releases/latest" % REPO
 const WEB_PAGE := "https://rynnn10.github.io/Catur-Master/"
+const STORE := "https://play.google.com/store/apps/details?id=com.riyan.caturmaster"
 const APK_MIME := "application/vnd.android.package-archive"
 const FILE := "user://update/CaturMaster.apk"
 
@@ -73,6 +74,9 @@ func history() -> void:
 # ---------- bagikan ----------
 
 func share() -> void:
+	if OS.has_feature("play"):
+		share_text(UI.s("Main Catur Master 3D! ", "Play Catur Master 3D! ") + STORE + UI.s("\nAtau di browser: ", "\nOr in the browser: ") + WEB_PAGE)
+		return
 	if OS.has_feature("web"):
 		share_text(UI.s("Main Catur Master 3D! Buka: ", "Play Catur Master 3D! Open: ") + WEB_PAGE + UI.s("\nAplikasi Android: ", "\nAndroid app: ") + PAGE)
 		return
@@ -160,7 +164,7 @@ func _request(redirects: int, done: Callable) -> HTTPRequest:
 # Tiap aplikasi dibuka; popup hanya muncul bila ada versi baru. Gagal atau offline: diam.
 # Memakai alamat web rilis, bukan api.github.com (API dibatasi per IP lalu menjawab 403).
 func check() -> void:
-	if _activity() == null or _busy or is_instance_valid(_popup) or Time.get_ticks_msec() - _last_check < 60000:
+	if OS.has_feature("play") or _activity() == null or _busy or is_instance_valid(_popup) or Time.get_ticks_msec() - _last_check < 60000:
 		return
 	_last_check = Time.get_ticks_msec()
 	_busy = true

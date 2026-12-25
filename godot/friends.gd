@@ -92,7 +92,7 @@ func _show(reply: Dictionary) -> void:
 		else:
 			ask(code))
 
-	_button(p.body, UI.s("Pindah HP", "New phone"), UI.PURPLE, _backup)
+	_button(p.body, UI.s("Akun & cadangan", "Account & backup"), UI.TEAL, game.account.open)
 	p.button(UI.s("Kembali", "Back"), UI.GREY)
 	game.show_popup(p)
 
@@ -137,7 +137,7 @@ func _backup() -> void:
 	var old: LineEdit = game.online._field(UI.s("Tempel kode cadangan lama", "Paste an old backup code"), "", 36)
 	p.body.add_child(old)
 	_button(p.body, UI.s("Pulihkan", "Restore"), UI.GREEN, func(): restore(old.text.strip_edges()))
-	p.button(UI.s("Kembali", "Back"), UI.GREY, func(): _show(_last))
+	p.button(UI.s("Kembali", "Back"), UI.GREY, game.account.open)
 	game.show_popup(p)
 
 

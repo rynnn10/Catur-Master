@@ -5,6 +5,7 @@
 .EXAMPLE
   git commit -am "fix: suara"; .\rilis.ps1
 #>
+param([switch]$TanpaHP) # -TanpaHP: jangan pasang ke HP
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 function Assert-Ok($Langkah) { if ($LASTEXITCODE -ne 0) { throw "$Langkah gagal" } }
@@ -18,7 +19,7 @@ $ErrorActionPreference = "Continue" # Godot menulis peringatan ke stderr
 $ErrorActionPreference = "Stop"
 Assert-Ok "tes dan build" # gagal di sini = tidak di-push
 
-if (Get-Command adb -ErrorAction SilentlyContinue) {
+if (-not $TanpaHP -and (Get-Command adb -ErrorAction SilentlyContinue)) {
     # emulator tidak dihitung
     foreach ($hp in @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -notlike "emulator-*" })) {
         adb -s $hp install -r godot/build/CaturMaster.apk
