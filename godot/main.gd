@@ -127,6 +127,7 @@ func _ready() -> void:
 	_build_ui()
 	show_menu()
 	_intro()
+	_web_ready()
 	if pref("seen", "") != Update.version(): # sekali setelah pasang/update
 		set_pref("seen", Update.version())
 		updater.history()
@@ -140,6 +141,15 @@ func _sync_then_requests() -> void:
 		friends.check_requests()
 	else:
 		account.sync(func(_error): friends.check_requests())
+
+
+# web: tulisan "Menyiapkan grafis" dibuang sesudah shader selesai disiapkan, yaitu setelah frame pertama tergambar
+func _web_ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	for i in 3:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("document.getElementById('siap')?.remove()")
 
 
 # animasi pembuka, lanjutan layar awal Android yang warnanya sama
