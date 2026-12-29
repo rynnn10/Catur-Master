@@ -120,6 +120,27 @@ func _add(mesh: Mesh, material: Material, at: Vector3, turn := Vector3.ZERO, par
 	return node
 
 
+# Gabungkan anak MeshInstance3D yang diam jadi satu gambar per bahan (web jauh lebih ringan).
+static func bake(root: Node3D) -> void:
+	var groups := {}
+	for node in root.get_children():
+		if not node is MeshInstance3D:
+			continue
+		var m: StandardMaterial3D = node.material_override
+		var key = m if m.albedo_texture != null else [m.albedo_color, m.roughness, m.metallic, m.shading_mode, node.cast_shadow]
+		if not groups.has(key):
+			groups[key] = [SurfaceTool.new(), m, node.cast_shadow]
+		groups[key][0].append_from(node.mesh, 0, node.transform)
+		root.remove_child(node)
+		node.queue_free()
+	for group in groups.values():
+		var merged := MeshInstance3D.new()
+		merged.mesh = group[0].commit()
+		merged.material_override = group[1]
+		merged.cast_shadow = group[2]
+		root.add_child(merged)
+
+
 static func _box(size: Vector3) -> BoxMesh:
 	var m := BoxMesh.new()
 	m.size = size
@@ -177,6 +198,7 @@ func _furniture() -> void:
 			_add(_tube(0.3, 0.36, 0.3), gold, Vector3(x, FLOOR + 0.15, z))
 	for side in [1.0, -1.0]:
 		_chair(side, dark, gold)
+	bake(self)
 
 
 func _chair(side: float, frame: Material, gold: Material) -> void:
@@ -203,6 +225,8 @@ func _chair(side: float, frame: Material, gold: Material) -> void:
 	for x in [-1.0, 0.0, 1.0]:
 		_add(_box(Vector3(0.5, 4.1, 0.18)), frame, Vector3(x, 0.5, back), Vector3.ZERO, rest)
 	_add(_tube(0.5, 0.5, 0.22), gold, Vector3(0, 0.5, back - 0.12 * side), Vector3(PI / 2, 0, 0), rest)
+	bake(chair)
+	bake(rest)
 
 
 # ---------- pemain ----------

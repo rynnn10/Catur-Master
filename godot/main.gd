@@ -18,6 +18,7 @@ const PAGE := Update.PAGE
 
 var config := ConfigFile.new()
 var config_path := "user://catur.cfg"
+var stats: CanvasLayer
 var sound: Node
 var online: Node
 var updater: Node
@@ -128,6 +129,10 @@ func _ready() -> void:
 	show_menu()
 	_intro()
 	_web_ready()
+	stats = preload("res://stats.gd").new()
+	stats.visible = pref("info", false)
+	add_child(stats)
+	stats.label.position.y = _safe_insets().x # di bawah poni layar
 	if pref("seen", "") != Update.version(): # sekali setelah pasang/update
 		set_pref("seen", Update.version())
 		updater.history()
@@ -802,6 +807,13 @@ func show_settings(instant := false) -> void:
 		if on:
 			buzz(60))
 	p.body.add_child(vibrate)
+	var info := CheckButton.new()
+	info.text = UI.s("Info FPS, RAM, baterai, suhu", "FPS, RAM, battery, temperature")
+	info.button_pressed = pref("info", false)
+	info.toggled.connect(func(on):
+		set_pref("info", on)
+		stats.visible = on)
+	p.body.add_child(info)
 	UI.button(p.body, UI.s("Riwayat update", "Update history"), UI.SKY, func(): updater.history())
 	p.button(UI.s("Selesai", "Done"), UI.GREEN)
 	p.instant = instant

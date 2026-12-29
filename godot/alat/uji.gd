@@ -85,6 +85,10 @@ func lan(a: Node, b: Node) -> void:
 		a.board.table._process(0.1)
 	var mover: int = 0 if a.board.pieces[a.board.last_to] > 0 else 1
 	check(players[mover].miss < 0.45, "jari menjepit bidak yang dibawa, selisih %.2f" % players[mover].miss)
+	var Stats := preload("res://stats.gd")
+	check(Stats.line(60, 0, -1, 0) == "FPS 60" and Stats.line(30, 200, 80, 34.5).contains("34.5"), "info performa melewati yang tidak terbaca")
+	var parts: int = a.board.table.get_children().filter(func(n): return n is MeshInstance3D).size()
+	check(parts > 0 and parts <= 8, "perabot digabung jadi %d gambar" % parts)
 	a.board.table.step(2.0)
 	check(not a.board.table.carrying() and a.board.anim_time == 1.0, "bidak diletakkan")
 	# lengan pemain meja: pergelangan sampai ke tujuan yang terjangkau

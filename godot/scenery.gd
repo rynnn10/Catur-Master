@@ -18,6 +18,7 @@ func build(index: int) -> void:
 		return
 	current = index
 	for child in get_children():
+		remove_child(child)
 		child.queue_free()
 	_rng.seed = 11
 	match index:
@@ -27,6 +28,10 @@ func build(index: int) -> void:
 			_tournament()
 		3:
 			_garden()
+	for node in get_children(): # dinding: digabung per dinding supaya tetap tembus dari luar
+		if not node is MeshInstance3D:
+			Table.bake(node)
+	Table.bake(self)
 
 
 func _part(mesh: Mesh, color: Color, at: Vector3, turn := Vector3.ZERO, parent: Node3D = self, glow := false) -> MeshInstance3D:
