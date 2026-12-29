@@ -35,3 +35,7 @@ Hati-hati:
 ## Server mabar
 
 Google Apps Script, lihat `server/PANDUAN.md`. Setelah mengubah `server/Code.gs` atau `rules.js`: `sh server/pasang.sh`.
+
+## Aturan global (berlaku di proyek ini)
+Baca `C:\Users\ACER\.claude\CLAUDE.md`: antrean build, nomor versi + CHANGELOG, dan rilis APK.
+Rilis: tanya sekali; sesudah disetujui (ya/acc) atau disuruh, langsung rilis tanpa tanya lagi.
